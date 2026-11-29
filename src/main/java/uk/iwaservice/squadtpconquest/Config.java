@@ -27,6 +27,7 @@ public final class Config {
     public static final ForgeConfigSpec.DoubleValue SELF_DAMAGE_MULTIPLIER;
     public static final ForgeConfigSpec.IntValue START_COUNTDOWN_SECONDS;
     public static final ForgeConfigSpec.IntValue TDM_KILL_LIMIT;
+    public static final ForgeConfigSpec.BooleanValue TDM_SUICIDE_GIVES_POINT;
     public static final ForgeConfigSpec.IntValue KOTH_TARGET_SCORE;
     public static final ForgeConfigSpec.IntValue KOTH_ROTATION_SECONDS;
     public static final ForgeConfigSpec.IntValue KOTH_ANNOUNCE_SECONDS;
@@ -148,6 +149,11 @@ public final class Config {
                 .comment("Kills a team needs to win a Team Deathmatch round. 0 disables the limit,",
                         "so the round is decided by roundTimeLimitSeconds (or endOnTeamEmpty) instead.")
                 .defineInRange("tdmKillLimit", 50, 0, 100000);
+        TDM_SUICIDE_GIVES_POINT = b
+                .comment("If true, a Team Deathmatch player dying without an enemy player being responsible",
+                        "(suicide button, Mikan, own explosion, fall, void, /kill ...) awards one point to the opposing team.",
+                        "The suicide itself does not count as a kill on the scoreboard.")
+                .define("tdmSuicideGivesPoint", true);
         KOTH_TARGET_SCORE = b
                 .comment("Points a team needs to win a King of the Hill round. A team earns 1 point per second",
                         "while it holds the active hill alone. The round can also end on roundTimeLimitSeconds",
