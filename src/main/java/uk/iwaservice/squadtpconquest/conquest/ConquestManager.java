@@ -841,18 +841,36 @@ public class ConquestManager extends SavedData {
             return;
         }
         if (mode == GameMode.TDM && state == RoundState.IN_PROGRESS) {
-            Team team = teamOf(player);
-            if (team == Team.A) {
-                ticketsA++;
-            } else if (team == Team.B) {
-                ticketsB++;
-            } else {
-                return;
-            }
-            int limit = Config.TDM_KILL_LIMIT.get();
-            if (limit > 0 && tickets(team) >= limit) {
-                endRound(server, team);
-            }
+            addTdmPoint(server, teamOf(player));
+        }
+    }
+
+    /**
+     * TDM only: a combatant died without an enemy player being responsible (suicide, own
+     * explosion, environment), so the opposing team gets the point. Not a scoreboard kill.
+     */
+    public void recordSuicide(MinecraftServer server, UUID victim) {
+        if (mode != GameMode.TDM || state != RoundState.IN_PROGRESS || !Config.TDM_SUICIDE_GIVES_POINT.get()) {
+            return;
+        }
+        Team team = teamOf(victim);
+        if (team == Team.A || team == Team.B) {
+            addTdmPoint(server, team.opponent());
+        }
+    }
+
+    private void addTdmPoint(MinecraftServer server, Team team) {
+        if (team == Team.A) {
+            ticketsA++;
+        } else if (team == Team.B) {
+            ticketsB++;
+        } else {
+            return;
+        }
+        setDirty();
+        int limit = Config.TDM_KILL_LIMIT.get();
+        if (limit > 0 && tickets(team) >= limit) {
+            endRound(server, team);
         }
     }
 
