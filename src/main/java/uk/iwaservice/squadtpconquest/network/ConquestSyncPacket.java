@@ -25,7 +25,7 @@ public record ConquestSyncPacket(List<PointStatus> points,
                                   int ticketsA, int ticketsB, boolean active, RoundState state, GameMode mode,
                                   Team yourTeam, boolean canAdmin, boolean openScreen,
                                   Team attackerTeam, int sectorIndex, int sectorCount,
-                                  int attackerTickets, int attackerTicketsMax, int tdmKillLimit,
+                                  int attackerTickets, int attackerTicketsMax, int tdmStartingTickets,
                                   List<CallInStatus> callIns, int availableScore,
                                   List<SquadStatus> joinableSquads,
                                   List<SdmSquadStatus> sdmSquads, int yourSdmSquad, int sdmKillLimit,
@@ -99,7 +99,7 @@ public record ConquestSyncPacket(List<PointStatus> points,
         buf.writeVarInt(msg.sectorCount);
         buf.writeVarInt(msg.attackerTickets);
         buf.writeVarInt(msg.attackerTicketsMax);
-        buf.writeVarInt(msg.tdmKillLimit);
+        buf.writeVarInt(msg.tdmStartingTickets);
         buf.writeVarInt(msg.callIns.size());
         for (CallInStatus c : msg.callIns) {
             buf.writeUtf(c.name());
@@ -156,7 +156,7 @@ public record ConquestSyncPacket(List<PointStatus> points,
         int sectorCount = buf.readVarInt();
         int attackerTickets = buf.readVarInt();
         int attackerTicketsMax = buf.readVarInt();
-        int tdmKillLimit = buf.readVarInt();
+        int tdmStartingTickets = buf.readVarInt();
         int callInCount = buf.readVarInt();
         List<CallInStatus> callIns = new ArrayList<>(callInCount);
         for (int i = 0; i < callInCount; i++) {
@@ -194,7 +194,7 @@ public record ConquestSyncPacket(List<PointStatus> points,
         int kothTargetScore = buf.readVarInt();
         Team kothHolder = buf.readEnum(Team.class);
         return new ConquestSyncPacket(points, ticketsA, ticketsB, active, state, mode, yourTeam, canAdmin, openScreen,
-                attackerTeam, sectorIndex, sectorCount, attackerTickets, attackerTicketsMax, tdmKillLimit,
+                attackerTeam, sectorIndex, sectorCount, attackerTickets, attackerTicketsMax, tdmStartingTickets,
                 callIns, availableScore, joinableSquads, sdmSquads, yourSdmSquad, sdmKillLimit,
                 kothHill, kothNextHill, kothSecondsToRotate, kothTargetScore, kothHolder);
     }

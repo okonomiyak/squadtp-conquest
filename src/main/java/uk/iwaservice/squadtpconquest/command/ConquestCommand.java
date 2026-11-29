@@ -74,7 +74,7 @@ public final class ConquestCommand {
         CONFIG_KEYS.put("selfDamageEnabled", boolEntry(Config.SELF_DAMAGE_ENABLED));
         CONFIG_KEYS.put("selfDamageMultiplier", doubleEntry(Config.SELF_DAMAGE_MULTIPLIER));
         CONFIG_KEYS.put("startCountdownSeconds", intEntry(Config.START_COUNTDOWN_SECONDS));
-        CONFIG_KEYS.put("tdmKillLimit", intEntry(Config.TDM_KILL_LIMIT));
+        CONFIG_KEYS.put("tdmStartingTickets", intEntry(Config.TDM_STARTING_TICKETS));
         CONFIG_KEYS.put("kothTargetScore", intEntry(Config.KOTH_TARGET_SCORE));
         CONFIG_KEYS.put("kothRotationSeconds", intEntry(Config.KOTH_ROTATION_SECONDS));
         CONFIG_KEYS.put("kothAnnounceSeconds", intEntry(Config.KOTH_ANNOUNCE_SECONDS));
@@ -1473,8 +1473,7 @@ public final class ConquestCommand {
         MutableComponent msg = Component.translatable("conquest.status.header").withStyle(ChatFormatting.GOLD);
         msg.append("\n").append(Component.translatable("conquest.status.mode", manager.getMode().display())
                 .withStyle(ChatFormatting.GRAY));
-        String countsKey = manager.getMode() == GameMode.TDM ? "conquest.status.kills"
-                : manager.getMode() == GameMode.KOTH ? "conquest.status.koth_score" : "conquest.status.tickets";
+        String countsKey = manager.getMode() == GameMode.KOTH ? "conquest.status.koth_score" : "conquest.status.tickets";
         if (manager.getMode() == GameMode.SQUAD_DM) {
             msg.append("\n").append(Component.translatable("conquest.status.sdm", manager.sdmSquadCount(),
                     Component.translatable(stateKey)));

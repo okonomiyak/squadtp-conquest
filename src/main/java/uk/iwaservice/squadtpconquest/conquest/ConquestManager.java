@@ -98,7 +98,7 @@ public class ConquestManager extends SavedData {
     private final Map<UUID, ChatFormatting> nameColors = new HashMap<>();
     private int ticketsA;
     private int ticketsB;
-    /** CONQUEST (capture points, tickets drain) or TDM (no points, tickets count kills up). */
+    /** CONQUEST (capture points, tickets drain) or TDM (no points, tickets drain per respawn). */
     private GameMode mode = GameMode.CONQUEST;
 
     // --- squad deathmatch ---
@@ -823,11 +823,8 @@ public class ConquestManager extends SavedData {
     // --- scoring ---
 
     /**
-     * Records the kill and, in TDM, credits the killer's team a point toward
-     * the kill limit (reusing the ticket counters as an up-counting score
-     * since the HUD/GUI/scoreboard already render them generically). In Squad
-     * Deathmatch the killer's squad gets the point instead, ending the round at
-     * {@code sdmKillLimit}.
+     * Records the kill. In Squad Deathmatch the killer's squad also gets the
+     * point, ending the round at {@code sdmKillLimit}.
      */
     public void recordKill(MinecraftServer server, UUID player) {
         scoreOf(player).kills++;
@@ -838,39 +835,6 @@ public class ConquestManager extends SavedData {
             if (squad != null && sdmKills.merge(squad, 1, Integer::sum) >= Config.SDM_KILL_LIMIT.get()) {
                 endSdmRound(server, squad);
             }
-            return;
-        }
-        if (mode == GameMode.TDM && state == RoundState.IN_PROGRESS) {
-            addTdmPoint(server, teamOf(player));
-        }
-    }
-
-    /**
-     * TDM only: a combatant died without an enemy player being responsible (suicide, own
-     * explosion, environment), so the opposing team gets the point. Not a scoreboard kill.
-     */
-    public void recordSuicide(MinecraftServer server, UUID victim) {
-        if (mode != GameMode.TDM || state != RoundState.IN_PROGRESS || !Config.TDM_SUICIDE_GIVES_POINT.get()) {
-            return;
-        }
-        Team team = teamOf(victim);
-        if (team == Team.A || team == Team.B) {
-            addTdmPoint(server, team.opponent());
-        }
-    }
-
-    private void addTdmPoint(MinecraftServer server, Team team) {
-        if (team == Team.A) {
-            ticketsA++;
-        } else if (team == Team.B) {
-            ticketsB++;
-        } else {
-            return;
-        }
-        setDirty();
-        int limit = Config.TDM_KILL_LIMIT.get();
-        if (limit > 0 && tickets(team) >= limit) {
-            endRound(server, team);
         }
     }
 
@@ -2584,8 +2548,10 @@ public class ConquestManager extends SavedData {
                 }
             }
         }
-        ticketsA = mode == GameMode.CONQUEST ? Config.STARTING_TICKETS.get() : 0;
-        ticketsB = mode == GameMode.CONQUEST ? Config.STARTING_TICKETS.get() : 0;
+        int startTickets = mode == GameMode.CONQUEST ? Config.STARTING_TICKETS.get()
+                : mode == GameMode.TDM ? Config.TDM_STARTING_TICKETS.get() : 0;
+        ticketsA = startTickets;
+        ticketsB = startTickets;
         bleedCounter = 0;
         roundElapsedSeconds = 0;
         resultElapsedSeconds = 0;
@@ -2634,8 +2600,7 @@ public class ConquestManager extends SavedData {
 
     private void announceStarted(MinecraftServer server) {
         if (mode == GameMode.TDM) {
-            int limit = Config.TDM_KILL_LIMIT.get();
-            String limitText = limit > 0 ? String.valueOf(limit) : "∞";
+            String limitText = String.valueOf(Config.TDM_STARTING_TICKETS.get());
             broadcast(server, Component.translatable("conquest.msg.started_tdm", limitText).withStyle(ChatFormatting.GOLD));
             broadcastTitle(server, Component.translatable("conquest.title.started_tdm").withStyle(ChatFormatting.GOLD),
                     Component.translatable("conquest.title.started_tdm_sub", limitText));
@@ -3988,9 +3953,8 @@ public class ConquestManager extends SavedData {
     }
 
     /**
-     * Conquest: charges the respawning player's own team a ticket (Battlefield-style:
-     * deaths cost reinforcements). TDM doesn't use this (its ticket counters instead count
-     * kills upward toward the kill limit). Breakthrough handles respawn placement itself,
+     * Conquest/TDM: charges the respawning player's own team ticketCostPerRespawn tickets
+     * (Battlefield-style: deaths cost reinforcements). Breakthrough handles respawn placement itself,
      * since it's asymmetric (wave-gated attackers, immediate defenders) — see
      * {@link #handleBreakthroughRespawn}. The training range respawns back into its own area,
      * independent of round state (unlike everything else below, gated on IN_PROGRESS).
@@ -4012,7 +3976,7 @@ public class ConquestManager extends SavedData {
         if (mode == GameMode.SQUAD_DM) {
             sdmAssignLateJoiner(player);
             teleportToCombatSpawn(player, team);
-        } else if (mode == GameMode.CONQUEST) {
+        } else if (mode == GameMode.CONQUEST || mode == GameMode.TDM) {
             int cost = Config.TICKET_COST_PER_RESPAWN.get();
             if (cost > 0) {
                 drainTickets(player.server, team, cost);
@@ -4088,7 +4052,7 @@ public class ConquestManager extends SavedData {
         return new ConquestSyncPacket(statuses, ticketsA, ticketsB, isActive(), state, mode,
                 teamOf(viewer.getUUID()), viewer.hasPermissions(2), openScreen,
                 attackerTeam, sectorIndex(), sectorCount(), attackerTickets, attackerTicketsMax,
-                Config.TDM_KILL_LIMIT.get(),
+                Config.TDM_STARTING_TICKETS.get(),
                 callInStatuses, availableScore(viewer.getUUID()), joinableSquadsFor(viewer),
                 sdmStatuses, viewerSquad == null ? 0 : viewerSquad,
                 Config.SDM_KILL_LIMIT.get(),

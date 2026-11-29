@@ -74,7 +74,6 @@ public final class ServerEvents {
     public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             ConquestManager.get(player.server).forgetSent(player.getUUID());
-            ScoreEvents.forgetDowned(player.getUUID());
         }
     }
 

@@ -18,7 +18,7 @@ public final class ClientPacketHandler {
         ConquestClientData.apply(msg.points(), msg.ticketsA(), msg.ticketsB(), msg.active(), msg.state(),
                 msg.mode(), msg.yourTeam(), msg.canAdmin(),
                 msg.attackerTeam(), msg.sectorIndex(), msg.sectorCount(),
-                msg.attackerTickets(), msg.attackerTicketsMax(), msg.tdmKillLimit(),
+                msg.attackerTickets(), msg.attackerTicketsMax(), msg.tdmStartingTickets(),
                 msg.callIns(), msg.availableScore(), msg.joinableSquads(),
                 msg.sdmSquads(), msg.yourSdmSquad(), msg.sdmKillLimit(),
                 msg.kothHill(), msg.kothNextHill(), msg.kothSecondsToRotate(), msg.kothTargetScore(), msg.kothHolder());

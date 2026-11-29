@@ -2,8 +2,6 @@ package uk.iwaservice.squadtpconquest;
 
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.entity.Entity;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -18,9 +16,7 @@ import uk.iwaservice.squadtpconquest.conquest.Team;
 import uk.iwaservice.squadtpconquest.network.KillFeedPacket;
 import uk.iwaservice.squadtpconquest.network.NetworkHandler;
 
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -29,9 +25,6 @@ import java.util.UUID;
  * {@link PlayerRevivedEvent} (revive crediting).
  */
 public final class ScoreEvents {
-    /** Players downed this life whose death/suicide was already settled at down time (avoids double credit on bleed-out). */
-    private static final Set<UUID> DOWNED = new HashSet<>();
-
     @SubscribeEvent
     public static void onDamage(LivingDamageEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer victim)) {
@@ -53,18 +46,12 @@ public final class ScoreEvents {
         DamageLog.record(victim.getUUID(), attacker.getUUID(), server.getTickCount());
     }
 
-    /** No entity responsible, or the victim themself: suicide, own explosion, fall, void, /kill. */
-    private static boolean isSuicide(DamageSource source, ServerPlayer victim) {
-        Entity e = source.getEntity();
-        return e == null || e == victim;
-    }
-
     /**
      * Credits the kill the moment a player gets downed instead of waiting for their eventual real
      * death, which either never happens (revived) or, when it does (bleed-out timeout), fires
      * through a sourceless generic-kill damage source that no longer identifies the attacker. This
-     * is also what makes TDM's kill limit reachable at all with squad revive enabled — without it,
-     * a downed-but-revived player would never register as a kill for either mechanic.
+     * is also what makes kills register at all with squad revive enabled — without it,
+     * a downed-but-revived player would never register as a kill.
      */
     @SubscribeEvent
     public static void onPlayerDowned(PlayerDownedEvent event) {
@@ -76,11 +63,6 @@ public final class ScoreEvents {
         }
         Team victimTeam = manager.teamOf(victim.getUUID());
         if (!victimTeam.isCombatant()) {
-            return;
-        }
-        DOWNED.add(victim.getUUID());
-        if (isSuicide(event.getSource(), victim)) {
-            manager.recordSuicide(server, victim.getUUID());
             return;
         }
         if (!(event.getSource().getEntity() instanceof ServerPlayer attacker)) {
@@ -121,10 +103,6 @@ public final class ScoreEvents {
             return;
         }
         manager.recordDeath(victim.getUUID());
-        boolean wasDowned = DOWNED.remove(victim.getUUID());
-        if (!wasDowned && isSuicide(event.getSource(), victim)) {
-            manager.recordSuicide(server, victim.getUUID());
-        }
         if (manager.getMode() == GameMode.BREAKTHROUGH) {
             manager.handleBreakthroughDeath(victim.getUUID());
         }
@@ -157,22 +135,11 @@ public final class ScoreEvents {
                 victim.getGameProfile().getName(), distance, Config.KILL_FEED_DURATION_SECONDS.get() * 20));
     }
 
-    /** Drops stale downed-tracking (logout, forced revive at round end, respawn). */
-    public static void forgetDowned(UUID player) {
-        DOWNED.remove(player);
-    }
-
-    @SubscribeEvent
-    public static void onRespawn(net.minecraftforge.event.entity.player.PlayerEvent.PlayerRespawnEvent event) {
-        DOWNED.remove(event.getEntity().getUUID());
-    }
-
     /** Credits the reviver when squadtp finishes a channelled revive on a teammate. */
     @SubscribeEvent
     public static void onPlayerRevived(PlayerRevivedEvent event) {
         ServerPlayer reviver = event.getReviver();
         ServerPlayer target = event.getTarget();
-        DOWNED.remove(target.getUUID());
         ConquestManager manager = ConquestManager.get(target.server);
         if (manager.getState() != RoundState.IN_PROGRESS) {
             return;

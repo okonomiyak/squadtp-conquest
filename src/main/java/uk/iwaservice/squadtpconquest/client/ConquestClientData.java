@@ -53,7 +53,7 @@ public final class ConquestClientData {
     private static int sectorCount;
     private static int attackerTickets;
     private static int attackerTicketsMax;
-    private static int tdmKillLimit;
+    private static int tdmStartingTickets;
     private static List<ConquestSyncPacket.CallInStatus> callIns = List.of();
     private static int availableScore;
     private static List<ConquestSyncPacket.SquadStatus> joinableSquads = List.of();
@@ -79,7 +79,7 @@ public final class ConquestClientData {
                                           int newTicketsA, int newTicketsB, boolean newActive, RoundState newState,
                                           GameMode newMode, Team newYourTeam, boolean newCanAdmin,
                                           Team newAttackerTeam, int newSectorIndex, int newSectorCount,
-                                          int newAttackerTickets, int newAttackerTicketsMax, int newTdmKillLimit,
+                                          int newAttackerTickets, int newAttackerTicketsMax, int newTdmStartingTickets,
                                           List<ConquestSyncPacket.CallInStatus> newCallIns, int newAvailableScore,
                                           List<ConquestSyncPacket.SquadStatus> newJoinableSquads,
                                           List<ConquestSyncPacket.SdmSquadStatus> newSdmSquads, int newYourSdmSquad,
@@ -103,7 +103,7 @@ public final class ConquestClientData {
         sectorCount = newSectorCount;
         attackerTickets = newAttackerTickets;
         attackerTicketsMax = newAttackerTicketsMax;
-        tdmKillLimit = newTdmKillLimit;
+        tdmStartingTickets = newTdmStartingTickets;
         callIns = List.copyOf(newCallIns);
         availableScore = newAvailableScore;
         joinableSquads = List.copyOf(newJoinableSquads);
@@ -158,7 +158,7 @@ public final class ConquestClientData {
         sectorCount = 0;
         attackerTickets = 0;
         attackerTicketsMax = 0;
-        tdmKillLimit = 0;
+        tdmStartingTickets = 0;
         callIns = List.of();
         availableScore = 0;
         joinableSquads = List.of();
@@ -339,9 +339,9 @@ public final class ConquestClientData {
         return attackerTicketsMax;
     }
 
-    /** 0 means no kill limit (TDM runs to the time limit only). */
-    public static synchronized int getTdmKillLimit() {
-        return tdmKillLimit;
+    /** Tickets each team starts with in TDM (HUD max). */
+    public static synchronized int getTdmStartingTickets() {
+        return tdmStartingTickets;
     }
 
     public static synchronized List<ConquestSyncPacket.CallInStatus> getCallIns() {
