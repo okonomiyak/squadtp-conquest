@@ -88,7 +88,7 @@ public class ConquestHudOverlay implements LayeredDraw.Layer {
         }
 
         int scoreLimit = koth ? ConquestClientData.getKothTargetScore()
-                : ConquestClientData.getMode() == GameMode.TDM ? ConquestClientData.getTdmKillLimit() : 0;
+                : ConquestClientData.getMode() == GameMode.TDM ? ConquestClientData.getTdmStartingTickets() : 0;
         String leftText = scoreLimit > 0 ? leftTickets + "/" + scoreLimit : String.valueOf(leftTickets);
         String rightText = scoreLimit > 0 ? rightTickets + "/" + scoreLimit : String.valueOf(rightTickets);
         graphics.drawString(font, leftText, barX - font.width(leftText) - 4, barY + 1, 0xFFFFFF);

@@ -51,7 +51,7 @@ public final class ScoreEvents {
      * Credits the kill the moment a player gets downed instead of waiting for their eventual real
      * death, which either never happens (revived) or, when it does (bleed-out timeout), fires
      * through a sourceless generic-kill damage source that no longer identifies the attacker. This
-     * is also what makes TDM's kill limit reachable at all with squad revive enabled — without it,
+     * is also what keeps the kill counts accurate with squad revive enabled — without it,
      * a downed-but-revived player would never register as a kill for either mechanic.
      */
     @SubscribeEvent

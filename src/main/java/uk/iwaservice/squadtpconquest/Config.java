@@ -26,7 +26,7 @@ public final class Config {
     public static final ModConfigSpec.BooleanValue SELF_DAMAGE_ENABLED;
     public static final ModConfigSpec.DoubleValue SELF_DAMAGE_MULTIPLIER;
     public static final ModConfigSpec.IntValue START_COUNTDOWN_SECONDS;
-    public static final ModConfigSpec.IntValue TDM_KILL_LIMIT;
+    public static final ModConfigSpec.IntValue TDM_STARTING_TICKETS;
     public static final ModConfigSpec.IntValue KOTH_TARGET_SCORE;
     public static final ModConfigSpec.IntValue KOTH_ROTATION_SECONDS;
     public static final ModConfigSpec.IntValue KOTH_ANNOUNCE_SECONDS;
@@ -144,10 +144,10 @@ public final class Config {
                         "begins (points/tickets are already reset and teams already teleported during it).",
                         "0 skips the countdown and starts immediately.")
                 .defineInRange("startCountdownSeconds", 5, 0, 60);
-        TDM_KILL_LIMIT = b
-                .comment("Kills a team needs to win a Team Deathmatch round. 0 disables the limit,",
-                        "so the round is decided by roundTimeLimitSeconds (or endOnTeamEmpty) instead.")
-                .defineInRange("tdmKillLimit", 50, 0, 100000);
+        TDM_STARTING_TICKETS = b
+                .comment("Tickets each team starts with in Team Deathmatch; each respawn costs",
+                        "ticketCostPerRespawn; first team to 0 loses.")
+                .defineInRange("tdmStartingTickets", 50, 1, 100000);
         KOTH_TARGET_SCORE = b
                 .comment("Points a team needs to win a King of the Hill round. A team earns 1 point per second",
                         "while it holds the active hill alone. The round can also end on roundTimeLimitSeconds",
