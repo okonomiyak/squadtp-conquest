@@ -2,6 +2,8 @@ package uk.iwaservice.squadtpconquest;
 
 import com.mojang.logging.LogUtils;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
@@ -24,6 +26,7 @@ public class SquadTpConquest {
         ModRegistry.register(modBus);
         ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, Config.SPEC);
         ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, ClientConfig.SPEC);
+        DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> uk.iwaservice.squadtpconquest.client.gui.ConquestClientConfigScreen::register);
         MinecraftForge.EVENT_BUS.register(ServerEvents.class);
         MinecraftForge.EVENT_BUS.register(ScoreEvents.class);
         MinecraftForge.EVENT_BUS.register(TerrainDestructionEvents.class);

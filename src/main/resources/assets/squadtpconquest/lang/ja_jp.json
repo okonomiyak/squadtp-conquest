@@ -298,6 +298,9 @@
   "conquest.capture.losing": "占領されている",
   "conquest.capture.locked": "占領不可",
 
+  "conquest.config.title": "Conquestクライアント設定",
+  "conquest.config.holdToOpenScoreboard": "長押しでスコアボードを開く",
+  "conquest.config.showZoneParticles": "拠点・エリアのパーティクル表示",
   "conquest.config.header": "=== コンクエスト設定 ===",
   "conquest.config.unknown_key": "不明な設定キー: %s (/conquest config list で一覧表示)",
   "conquest.config.invalid_value": "\"%s\"は%sに対して不正な値です",

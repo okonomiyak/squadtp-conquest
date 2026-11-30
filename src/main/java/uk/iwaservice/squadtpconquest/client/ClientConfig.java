@@ -7,6 +7,7 @@ public final class ClientConfig {
     public static final ForgeConfigSpec SPEC;
 
     public static final ForgeConfigSpec.BooleanValue HOLD_TO_OPEN_SCOREBOARD;
+    public static final ForgeConfigSpec.BooleanValue SHOW_ZONE_PARTICLES;
 
     static {
         ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
@@ -16,6 +17,9 @@ public final class ClientConfig {
                 .comment("If true, the scoreboard (Right Alt by default) only stays open while the key is held",
                         "down, like vanilla's Tab player list, instead of toggling open until closed.")
                 .define("holdToOpenScoreboard", false);
+        SHOW_ZONE_PARTICLES = b
+                .comment("Show capture point rings and zone outlines as particles.")
+                .define("showZoneParticles", true);
         b.pop();
 
         SPEC = b.build();
