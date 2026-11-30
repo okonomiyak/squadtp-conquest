@@ -324,5 +324,10 @@
   "conquest.result.score": "Score",
   "conquest.result.scoreboard": "Scoreboard",
   "conquest.result.close": "Close",
-  "conquest.result.reopen": "Results"
+  "conquest.result.reopen": "Results",
+  "squadtpconquest.configuration.holdToOpenScoreboard": "Hold to open scoreboard",
+  "squadtpconquest.configuration.showZoneParticles": "Show zone particles",
+  "squadtpconquest.configuration.section.squadtpconquest.client.toml": "Squad TP Conquest (client)",
+  "squadtpconquest.configuration.section.squadtpconquest.client.toml.title": "Client settings",
+  "squadtpconquest.configuration.gui": "Client settings"
 }

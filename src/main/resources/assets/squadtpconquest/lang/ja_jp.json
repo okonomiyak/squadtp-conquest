@@ -324,5 +324,10 @@
   "conquest.result.score": "スコア",
   "conquest.result.scoreboard": "スコアボード",
   "conquest.result.close": "閉じる",
-  "conquest.result.reopen": "リザルト"
+  "conquest.result.reopen": "リザルト",
+  "squadtpconquest.configuration.holdToOpenScoreboard": "長押しでスコアボードを開く",
+  "squadtpconquest.configuration.showZoneParticles": "拠点・エリアのパーティクル表示",
+  "squadtpconquest.configuration.section.squadtpconquest.client.toml": "Squad TP Conquest(クライアント)",
+  "squadtpconquest.configuration.section.squadtpconquest.client.toml.title": "クライアント設定",
+  "squadtpconquest.configuration.gui": "クライアント設定"
 }

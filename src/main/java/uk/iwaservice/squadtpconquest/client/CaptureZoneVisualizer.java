@@ -20,14 +20,17 @@ import uk.iwaservice.squadtpconquest.network.ConquestZonesPacket;
 public final class CaptureZoneVisualizer {
 
     /** Vanilla clamps dust scale to [0.01, 4.0]; this is chunky without clipping. */
-    private static final float PARTICLE_SCALE = 3.0f;
-    /** Heights (relative to ground) stacked at each boundary point so the ring reads as a wall, not a floor stripe. */
-    private static final double[] HEIGHT_OFFSETS = {0.1, 0.9, 1.7};
+    private static final float PARTICLE_SCALE = 1.5f;
+    /** Height (relative to ground) of the boundary line: a ground-level line, not a wall, to stay unobtrusive. */
+    private static final double[] HEIGHT_OFFSETS = {0.1};
     /** Dim ring of the announced next King of the Hill point. */
     private static final int KOTH_NEXT_RGB = 0x808080;
 
     /** Spawns one refresh of every zone in the client's current dimension. */
     public static void render(ClientLevel level) {
+        if (!ClientConfig.SHOW_ZONE_PARTICLES.get()) {
+            return;
+        }
         ResourceLocation dim = level.dimension().location();
         for (ConquestSyncPacket.PointStatus point : ConquestClientData.getPoints()) {
             if (!point.dimension().equals(dim)) {
