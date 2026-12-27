@@ -21,7 +21,8 @@ public final class ClientPacketHandler {
                 msg.attackerTickets(), msg.attackerTicketsMax(), msg.tdmStartingTickets(),
                 msg.callIns(), msg.availableScore(), msg.joinableSquads(),
                 msg.sdmSquads(), msg.yourSdmSquad(), msg.sdmKillLimit(),
-                msg.kothHill(), msg.kothNextHill(), msg.kothSecondsToRotate(), msg.kothTargetScore(), msg.kothHolder());
+                msg.kothHill(), msg.kothNextHill(), msg.kothSecondsToRotate(), msg.kothTargetScore(), msg.kothHolder(),
+                msg.sectorSecondsRemaining(), msg.retreating());
         MapCompat.markDirty();
         if (msg.openScreen()) {
             Minecraft mc = Minecraft.getInstance();

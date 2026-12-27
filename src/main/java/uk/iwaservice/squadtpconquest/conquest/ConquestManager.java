@@ -335,6 +335,8 @@ public class ConquestManager extends SavedData {
     private int attackerTicketsMax;
     /** Seconds until the active sector's time limit expires (defenders win on 0). */
     private int sectorSecondsRemaining;
+    /** Seconds left in the retreat phase of the just-captured active sector; 0 = not retreating. */
+    private int retreatSecondsRemaining;
     /**
      * Seconds left in the post-capture grace period before the new active sector's combat area
      * (if it has one) starts being enforced as an out-of-bounds boundary. Transient, not
@@ -830,6 +832,10 @@ public class ConquestManager extends SavedData {
     public void recordKill(MinecraftServer server, UUID player) {
         scoreOf(player).kills++;
         lifetimeScoreOf(player).kills++;
+        if (isRetreating() && teamOf(player) == attackerTeam) {
+            attackerTickets += Config.BT_RETREAT_KILL_TICKETS.get();
+            attackerTicketsMax = Math.max(attackerTicketsMax, attackerTickets);
+        }
         setDirty();
         if (mode == GameMode.SQUAD_DM && state == RoundState.IN_PROGRESS) {
             Integer squad = sdmSquadOf(player);
@@ -1604,13 +1610,17 @@ public class ConquestManager extends SavedData {
      * every second before that. Independent of game mode.
      */
     private void tickHomeZones(MinecraftServer server) {
-        checkZoneIntrusion(server, Team.A, zoneADim, getZoneMin(Team.A), getZoneMax(Team.A), "home-a");
-        checkZoneIntrusion(server, Team.B, zoneBDim, getZoneMin(Team.B), getZoneMax(Team.B), "home-b");
+        checkZoneIntrusion(server, Team.A, zoneADim, getZoneMin(Team.A), getZoneMax(Team.A), "home-a", null);
+        checkZoneIntrusion(server, Team.B, zoneBDim, getZoneMin(Team.B), getZoneMax(Team.B), "home-b", null);
     }
 
-    /** {@code zoneKey} scopes {@link #zoneIntrusionSeconds} to this specific zone - see that field's javadoc for why. */
+    /**
+     * {@code zoneKey} scopes {@link #zoneIntrusionSeconds} to this specific zone - see that field's javadoc for why.
+     * Players inside {@code front}'s combat area are never intruders, so an overlap with the active sector is safe
+     * ({@code null} = no such exemption).
+     */
     private void checkZoneIntrusion(MinecraftServer server, Team owner, @Nullable ResourceKey<Level> dim,
-                                     @Nullable BlockPos min, @Nullable BlockPos max, String zoneKey) {
+                                     @Nullable BlockPos min, @Nullable BlockPos max, String zoneKey, @Nullable Sector front) {
         if (dim == null || min == null || max == null) {
             return;
         }
@@ -1619,7 +1629,8 @@ public class ConquestManager extends SavedData {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             UUID uuid = player.getUUID();
             ZoneIntrusionKey key = new ZoneIntrusionKey(uuid, zoneKey);
-            boolean inside = teamOf(uuid) == intruderTeam && player.isAlive() && isInside(player, dim, min, max);
+            boolean inside = teamOf(uuid) == intruderTeam && player.isAlive() && isInside(player, dim, min, max)
+                    && !isInCombatArea(player, front);
             if (!inside) {
                 zoneIntrusionSeconds.remove(key);
                 continue;
@@ -2105,6 +2116,9 @@ public class ConquestManager extends SavedData {
                 inside = base != null && base.getCombatAreaMin() != null && base.getCombatAreaMax() != null
                         && isInside(player, base.getCombatAreaDim(), base.getCombatAreaMin(), base.getCombatAreaMax());
             }
+            if (!inside && isRetreating() && teamOf(uuid) != attackerTeam) {
+                inside = isInCombatArea(player, retreatTarget());
+            }
             if (inside) {
                 boundaryOutsideSeconds.remove(uuid);
                 continue;
@@ -2153,6 +2167,11 @@ public class ConquestManager extends SavedData {
     }
 
     /** Whether the entity stands in the block box {@code min}..{@code max} (inclusive of the max blocks) of {@code dim}. */
+    private static boolean isInCombatArea(Entity entity, @Nullable Sector sector) {
+        return sector != null && sector.getCombatAreaMin() != null && sector.getCombatAreaMax() != null
+                && isInside(entity, sector.getCombatAreaDim(), sector.getCombatAreaMin(), sector.getCombatAreaMax());
+    }
+
     private static boolean isInside(Entity entity, @Nullable ResourceKey<Level> dim, BlockPos min, BlockPos max) {
         return entity.level().dimension() == dim
                 && entity.getX() >= min.getX() && entity.getX() < max.getX() + 1
@@ -2565,6 +2584,7 @@ public class ConquestManager extends SavedData {
         activeUavs.clear();
         pinCooldownUntilTick.clear();
         sectorAreaGraceSecondsRemaining = 0;
+        retreatSecondsRemaining = 0;
         teamBeacons.clear();
         sdmSquadOf.clear();
         sdmKills.clear();
@@ -3034,7 +3054,8 @@ public class ConquestManager extends SavedData {
      */
     RoleSpawn resolveRoleSpawn(Team team) {
         if (mode == GameMode.BREAKTHROUGH) {
-            for (Sector sector : new Sector[]{currentSector(), ownBaseSector(team)}) {
+            for (Sector sector : new Sector[]{
+                    isRetreating() && team != attackerTeam ? retreatTarget() : currentSector(), ownBaseSector(team)}) {
                 if (sector == null) {
                     continue;
                 }
@@ -3219,6 +3240,11 @@ public class ConquestManager extends SavedData {
         boolean contested() {
             return countA > 0 && countB > 0;
         }
+
+        /** The side with more players in the zone, which moves the flag; NEUTRAL when even or empty. */
+        Team pushingTeam() {
+            return countA > countB ? Team.A : countB > countA ? Team.B : Team.NEUTRAL;
+        }
     }
 
     private static final PointOccupancy EMPTY_OCCUPANCY = new PointOccupancy(0, 0, Set.of());
@@ -3287,12 +3313,12 @@ public class ConquestManager extends SavedData {
         // Downed players (squadtp revive system) cannot capture.
         PointOccupancy occ = computeOccupancy(server, point);
 
-        // One team alone advances; both present = contested; empty = hold.
-        if (occ.countA() > 0 ^ occ.countB() > 0) {
-            Team holder = occ.countA() > 0 ? Team.A : Team.B;
-            int holderCount = holder == Team.A ? occ.countA() : occ.countB();
+        // The larger side advances at the rate of its surplus; equal numbers = contested; empty = hold.
+        Team holder = occ.pushingTeam();
+        if (holder != Team.NEUTRAL) {
+            int surplus = Math.abs(occ.countA() - occ.countB());
             double rate = Config.CAPTURE_RATE_PER_SECOND.get()
-                    * Math.min(holderCount, Config.CAPTURE_RATE_MAX_PLAYERS.get());
+                    * Math.min(surplus, Config.CAPTURE_RATE_MAX_PLAYERS.get());
             CapturePoint.CaptureEvent event = point.advance(holder, rate);
             setDirty();
             if (event == CapturePoint.CaptureEvent.CAPTURED) {
@@ -3403,7 +3429,12 @@ public class ConquestManager extends SavedData {
     /** Breakthrough per-second logic: active sector's capture points, sector clock, front-line zones, win checks. */
     private void tickBreakthrough(MinecraftServer server, Map<String, PointOccupancy> occupancyByPoint) {
         Sector sector = currentSector();
-        if (sector != null) {
+        if (isRetreating()) {
+            tickRetreat(server);
+            if (currentSector() != null) {
+                checkSectorFrontZones(server, currentSector());
+            }
+        } else if (sector != null) {
             for (String name : sector.getPointNames()) {
                 CapturePoint point = points.get(name);
                 if (point == null) {
@@ -3419,9 +3450,9 @@ public class ConquestManager extends SavedData {
                     .filter(Objects::nonNull)
                     .allMatch(p -> p.getOwner() == attackerTeam);
             if (cleared) {
-                advanceSector(server);
+                captureSector(server);
             }
-            // Re-fetch: advanceSector() may have just moved activeSectorNumber past `sector`.
+            // Re-fetch: captureSector() may have just moved activeSectorNumber past `sector`.
             Sector nowActive = currentSector();
             if (nowActive != null) {
                 checkSectorFrontZones(server, nowActive);
@@ -3432,15 +3463,15 @@ public class ConquestManager extends SavedData {
             // Base areas are rear zones for the whole round: the enemy side is executed there.
             Sector attackerBase = baseSector(Sector.Role.ATTACKER_BASE);
             if (attackerBase != null) {
-                checkZoneIntrusion(server, attackerTeam, attackerBase.getCombatAreaDim(), attackerBase.getCombatAreaMin(), attackerBase.getCombatAreaMax(), "base-attacker");
+                checkZoneIntrusion(server, attackerTeam, attackerBase.getCombatAreaDim(), attackerBase.getCombatAreaMin(), attackerBase.getCombatAreaMax(), "base-attacker", currentSector());
             }
             Sector defenderBase = baseSector(Sector.Role.DEFENDER_BASE);
             if (defenderBase != null) {
-                checkZoneIntrusion(server, defenderTeam(), defenderBase.getCombatAreaDim(), defenderBase.getCombatAreaMin(), defenderBase.getCombatAreaMax(), "base-defender");
+                checkZoneIntrusion(server, defenderTeam(), defenderBase.getCombatAreaDim(), defenderBase.getCombatAreaMin(), defenderBase.getCombatAreaMax(), "base-defender", currentSector());
             }
         }
 
-        if (state == RoundState.IN_PROGRESS && --sectorSecondsRemaining <= 0) {
+        if (state == RoundState.IN_PROGRESS && !isRetreating() && --sectorSecondsRemaining <= 0) {
             endRound(server, defenderTeam());
         }
 
@@ -3464,16 +3495,108 @@ public class ConquestManager extends SavedData {
         Integer prevNumber = previousNormalSector(active.getNumber());
         if (prevNumber != null) {
             Sector prev = sectors.get(prevNumber);
-            checkZoneIntrusion(server, attackerTeam, prev.getCombatAreaDim(), prev.getCombatAreaMin(), prev.getCombatAreaMax(), "front-rear");
+            checkZoneIntrusion(server, attackerTeam, prev.getCombatAreaDim(), prev.getCombatAreaMin(), prev.getCombatAreaMax(), "front-rear", active);
         }
         Integer nextNumber = nextNormalSector(active.getNumber());
         if (nextNumber != null) {
             Sector next = sectors.get(nextNumber);
-            checkZoneIntrusion(server, defenderTeam(), next.getCombatAreaDim(), next.getCombatAreaMin(), next.getCombatAreaMax(), "front-ahead");
+            checkZoneIntrusion(server, defenderTeam(), next.getCombatAreaDim(), next.getCombatAreaMin(), next.getCombatAreaMax(), "front-ahead", active);
         }
     }
 
-    /** Clears the active sector and moves to the next one, or ends the round if that was the last. */
+    /**
+     * The attackers own every point of the active sector: ends the round if it was the last one, otherwise awards
+     * the ticket bonus and starts the retreat phase. The sector stays active until {@link #tickRetreat} advances
+     * it, so the front zones keep attackers out of the next sector meanwhile.
+     */
+    private void captureSector(MinecraftServer server) {
+        if (nextNormalSector(activeSectorNumber) == null) {
+            endRound(server, attackerTeam);
+            return;
+        }
+        int ticketBonus = Config.BT_TICKETS_PER_SECTOR_CAPTURE.get();
+        attackerTickets += ticketBonus;
+        attackerTicketsMax += ticketBonus;
+        broadcast(server, Component.translatable("conquest.msg.sector_captured", activeSectorNumber, ticketBonus)
+                .withStyle(ChatFormatting.GOLD));
+        retreatSecondsRemaining = Config.BT_SECTOR_RETREAT_SECONDS.get();
+        setDirty();
+        if (retreatSecondsRemaining <= 0) {
+            advanceSector(server);
+        }
+    }
+
+    private boolean isRetreating() {
+        return state == RoundState.IN_PROGRESS && mode == GameMode.BREAKTHROUGH && retreatSecondsRemaining > 0;
+    }
+
+    /** The sector the defenders are falling back to. */
+    @Nullable
+    private Sector retreatTarget() {
+        Integer next = nextNormalSector(activeSectorNumber);
+        return next == null ? null : sectors.get(next);
+    }
+
+    /**
+     * Advances the front once time runs out or no living, non-downed defender is left to retreat. Until then the
+     * defenders still falling back are spotted for the attackers; at time-up, those left in the captured sector die.
+     */
+    private void tickRetreat(MinecraftServer server) {
+        retreatSecondsRemaining--;
+        List<ServerPlayer> stragglers = new ArrayList<>();
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (teamOf(player.getUUID()) == defenderTeam() && player.isAlive() && !player.isSpectator()
+                    && !hasRetreated(player)) {
+                stragglers.add(player);
+            }
+        }
+        boolean timeUp = retreatSecondsRemaining <= 0;
+        if (timeUp || stragglers.stream().allMatch(p -> ReviveSystem.isDowned(p.getUUID()))) {
+            Sector captured = currentSector();
+            advanceSector(server);
+            if (timeUp) {
+                for (ServerPlayer player : stragglers) {
+                    if (isInCombatArea(player, captured)) {
+                        player.hurt(player.damageSources().genericKill(), Float.MAX_VALUE);
+                    }
+                }
+            }
+            return;
+        }
+        for (ServerPlayer target : stragglers) {
+            SpotPacket packet = new SpotPacket(target.getUUID(), target.getGameProfile().getName(),
+                    target.level().dimension().location(), target.blockPosition(), 30);
+            for (ServerPlayer viewer : server.getPlayerList().getPlayers()) {
+                if (teamOf(viewer.getUUID()) == attackerTeam) {
+                    NetworkHandler.send(viewer, packet);
+                }
+            }
+        }
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            Team team = teamOf(player.getUUID());
+            if (team == attackerTeam) {
+                player.displayClientMessage(Component.translatable("conquest.msg.retreat_attacker",
+                        retreatSecondsRemaining, Config.BT_RETREAT_KILL_TICKETS.get()).withStyle(ChatFormatting.GOLD), true);
+            } else if (team == defenderTeam()) {
+                player.displayClientMessage(Component.translatable("conquest.msg.retreat_defender",
+                        retreatSecondsRemaining).withStyle(ChatFormatting.YELLOW), true);
+            }
+        }
+    }
+
+    private boolean hasRetreated(ServerPlayer player) {
+        Sector next = retreatTarget();
+        if (isInCombatArea(player, next) || isInCombatArea(player, ownBaseSector(defenderTeam()))) {
+            return true;
+        }
+        // Next sector has no combat area to reach: leaving the captured one is enough.
+        Sector captured = currentSector();
+        return (next == null || next.getCombatAreaMin() == null || next.getCombatAreaMax() == null)
+                && captured != null && captured.getCombatAreaMin() != null && captured.getCombatAreaMax() != null
+                && !isInCombatArea(player, captured);
+    }
+
+    /** Moves the front to the next sector, or ends the round if there is none. */
     private void advanceSector(MinecraftServer server) {
         Integer next = nextNormalSector(activeSectorNumber);
         if (next == null) {
@@ -3484,11 +3607,9 @@ public class ConquestManager extends SavedData {
         activeSectorNumber = next;
         sectorSecondsRemaining = currentSectorTimeLimit();
         sectorAreaGraceSecondsRemaining = Config.BT_SECTOR_AREA_TRANSITION_GRACE_SECONDS.get();
-        int ticketBonus = Config.BT_TICKETS_PER_SECTOR_CAPTURE.get();
-        attackerTickets += ticketBonus;
-        attackerTicketsMax += ticketBonus;
+        retreatSecondsRemaining = 0;
         setDirty();
-        broadcast(server, Component.translatable("conquest.msg.sector_cleared", clearedNumber, sectorIndex(), sectorCount(), ticketBonus)
+        broadcast(server, Component.translatable("conquest.msg.sector_cleared", clearedNumber, sectorIndex(), sectorCount())
                 .withStyle(ChatFormatting.GOLD));
     }
 
@@ -3504,7 +3625,7 @@ public class ConquestManager extends SavedData {
 
     /**
      * Called from {@link uk.iwaservice.squadtpconquest.ScoreEvents#onDeath} for every death
-     * while a breakthrough round is running. Attacker deaths consume one ticket and mark the
+     * while a breakthrough round is running. Attacker deaths consume one ticket (none in the retreat phase) and mark the
      * player as owed an immediate respawn (see {@link #handleBreakthroughRespawn}); once tickets
      * run out, deaths are permanent for the round. Defender deaths are unlimited and not tracked
      * here.
@@ -3513,8 +3634,10 @@ public class ConquestManager extends SavedData {
         if (state != RoundState.IN_PROGRESS || mode != GameMode.BREAKTHROUGH || teamOf(victim) != attackerTeam) {
             return;
         }
-        if (attackerTickets > 0) {
-            attackerTickets--;
+        if (isRetreating() || attackerTickets > 0) {
+            if (!isRetreating()) {
+                attackerTickets--;
+            }
             pendingAttackerRespawns.add(victim);
             setDirty();
         }
@@ -4036,7 +4159,9 @@ public class ConquestManager extends SavedData {
                     : mode != GameMode.BREAKTHROUGH
                     || (active != null && active.getPointNames().contains(point.getName()));
             statuses.add(new ConquestSyncPacket.PointStatus(point.getName(), point.getRadius(), point.getOwner(),
-                    point.getCapturingTeam(), point.getFlagLevel(), occ.contested(),
+                    point.getCapturingTeam(), point.getFlagLevel(),
+                    // KOTH scores only for a lone holder; elsewhere the larger side keeps capturing.
+                    occ.contested() && (mode == GameMode.KOTH || occ.pushingTeam() == Team.NEUTRAL), occ.pushingTeam(),
                     occ.inZone().contains(viewer.getUUID()), pointActive, sectorNumberOf(point.getName()),
                     point.getDimension().location(), point.getPos()));
         }
@@ -4058,7 +4183,9 @@ public class ConquestManager extends SavedData {
                 sdmStatuses, viewerSquad == null ? 0 : viewerSquad,
                 Config.SDM_KILL_LIMIT.get(),
                 mode == GameMode.KOTH ? kothHill : "", mode == GameMode.KOTH && kothNextHill != null ? kothNextHill : "",
-                kothSecondsToRotate, Config.KOTH_TARGET_SCORE.get(), kothHolder);
+                kothSecondsToRotate, Config.KOTH_TARGET_SCORE.get(), kothHolder,
+                mode != GameMode.BREAKTHROUGH ? 0 : Math.max(0, isRetreating() ? retreatSecondsRemaining : sectorSecondsRemaining),
+                isRetreating());
     }
 
     /** Squad Deathmatch standings (empty in other modes): kills descending, then squad number. */
@@ -4346,6 +4473,7 @@ public class ConquestManager extends SavedData {
         manager.attackerTicketsMax = tag.contains("AttackerTicketsMax")
                 ? tag.getInt("AttackerTicketsMax") : manager.attackerTickets;
         manager.sectorSecondsRemaining = tag.getInt("SectorSecondsRemaining");
+        manager.retreatSecondsRemaining = tag.getInt("RetreatSecondsRemaining");
         ListTag pendingList = tag.getList("PendingAttackerRespawns", Tag.TAG_COMPOUND);
         for (int i = 0; i < pendingList.size(); i++) {
             manager.pendingAttackerRespawns.add(pendingList.getCompound(i).getUUID("Uuid"));
@@ -4538,6 +4666,7 @@ public class ConquestManager extends SavedData {
         tag.putInt("AttackerTickets", attackerTickets);
         tag.putInt("AttackerTicketsMax", attackerTicketsMax);
         tag.putInt("SectorSecondsRemaining", sectorSecondsRemaining);
+        tag.putInt("RetreatSecondsRemaining", retreatSecondsRemaining);
         ListTag pendingList = new ListTag();
         for (UUID uuid : pendingAttackerRespawns) {
             CompoundTag p = new CompoundTag();

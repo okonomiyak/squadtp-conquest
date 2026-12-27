@@ -55,6 +55,8 @@ public final class Config {
     public static final ModConfigSpec.IntValue BT_SECTOR_TIME_EXTENSION_ON_CAPTURE;
     public static final ModConfigSpec.IntValue BT_SECTOR_AREA_TRANSITION_GRACE_SECONDS;
     public static final ModConfigSpec.IntValue BT_TICKETS_PER_SECTOR_CAPTURE;
+    public static final ModConfigSpec.IntValue BT_SECTOR_RETREAT_SECONDS;
+    public static final ModConfigSpec.IntValue BT_RETREAT_KILL_TICKETS;
 
     public static final ModConfigSpec.IntValue RANGE_RESET_INTERVAL_SECONDS;
 
@@ -79,7 +81,8 @@ public final class Config {
                         "(capped by captureRateMaxPlayers).")
                 .defineInRange("captureRatePerSecond", 5.0, 0.1, 100.0);
         CAPTURE_RATE_MAX_PLAYERS = b
-                .comment("Holding players beyond this count no longer speed up the capture further.")
+                .comment("A team captures at captureRatePerSecond times its player surplus over the enemy in the zone;",
+                        "surplus beyond this count no longer speeds it up further.")
                 .defineInRange("captureRateMaxPlayers", 5, 1, 20);
         TICKET_BLEED_INTERVAL = b
                 .comment("Seconds between ticket bleed ticks while a team owns the capture point.")
@@ -260,6 +263,14 @@ public final class Config {
                         "boundary. Gives players time to walk into the new area without being executed for",
                         "still being outside it. No effect on sectors with no combat area set.")
                 .defineInRange("sectorAreaTransitionGraceSeconds", 20, 0, 600);
+        BT_SECTOR_RETREAT_SECONDS = b
+                .comment("Longest the retreat phase after a captured sector may last. It ends early once every living",
+                        "defender has reached the next sector's combat area. Until it ends the front line stays put:",
+                        "attackers can't enter the next sector and the sector timer is paused. 0 disables the phase.")
+                .defineInRange("sectorRetreatSeconds", 60, 0, 600);
+        BT_RETREAT_KILL_TICKETS = b
+                .comment("Tickets added to the attacker's shared pool per defender killed during the retreat phase.")
+                .defineInRange("retreatKillTickets", 1, 0, 1000);
         BT_TICKETS_PER_SECTOR_CAPTURE = b
                 .comment("Tickets added to the attacker's shared pool whenever a sector is fully captured and",
                         "the front line advances (not per individual capture point, see",

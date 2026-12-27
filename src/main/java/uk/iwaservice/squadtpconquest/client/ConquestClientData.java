@@ -65,6 +65,8 @@ public final class ConquestClientData {
     private static int kothSecondsToRotate;
     private static int kothTargetScore;
     private static Team kothHolder = Team.NEUTRAL;
+    private static int sectorSecondsRemaining;
+    private static boolean retreating;
     /** The last round's result for the result screen; cleared once the round is no longer ENDED. */
     @Nullable
     private static RoundResultPacket lastResult;
@@ -85,7 +87,8 @@ public final class ConquestClientData {
                                           List<ConquestSyncPacket.SdmSquadStatus> newSdmSquads, int newYourSdmSquad,
                                           int newSdmKillLimit,
                                           String newKothHill, String newKothNextHill, int newKothSecondsToRotate,
-                                          int newKothTargetScore, Team newKothHolder) {
+                                          int newKothTargetScore, Team newKothHolder,
+                                          int newSectorSecondsRemaining, boolean newRetreating) {
         points = List.copyOf(newPoints);
         ticketsA = newTicketsA;
         ticketsB = newTicketsB;
@@ -115,6 +118,8 @@ public final class ConquestClientData {
         kothSecondsToRotate = newKothSecondsToRotate;
         kothTargetScore = newKothTargetScore;
         kothHolder = newKothHolder;
+        sectorSecondsRemaining = newSectorSecondsRemaining;
+        retreating = newRetreating;
         revision++;
     }
 
@@ -170,6 +175,8 @@ public final class ConquestClientData {
         kothSecondsToRotate = 0;
         kothTargetScore = 0;
         kothHolder = Team.NEUTRAL;
+        sectorSecondsRemaining = 0;
+        retreating = false;
         lastResult = null;
         resultPending = false;
         revision++;
@@ -386,6 +393,15 @@ public final class ConquestClientData {
 
     public static synchronized int getKothTargetScore() {
         return kothTargetScore;
+    }
+
+    /** Breakthrough: seconds left on the active sector's time limit, or on the retreat phase while {@link #isRetreating}. */
+    public static synchronized int getSectorSecondsRemaining() {
+        return sectorSecondsRemaining;
+    }
+
+    public static synchronized boolean isRetreating() {
+        return retreating;
     }
 
     /** King of the Hill: the team holding the hill alone; NEUTRAL when contested or empty. */

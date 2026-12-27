@@ -71,8 +71,8 @@ public class CapturePoint {
     public enum CaptureEvent { NONE, NEUTRALIZED, CAPTURED }
 
     /**
-     * Advances the capture state by one tick in favor of {@code team}, which is
-     * the only team inside the zone. {@code rate} is percent per tick.
+     * Advances the capture state by one tick in favor of {@code team}, which
+     * outnumbers the other inside the zone. {@code rate} is percent per tick.
      */
     public CaptureEvent advance(Team team, double rate) {
         if (owner == team) {

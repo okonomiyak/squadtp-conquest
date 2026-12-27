@@ -70,6 +70,10 @@ public class ConquestCaptureOverlay implements LayeredDraw.Layer {
         if (contested) {
             labelKey = "conquest.capture.contested";
             color = CONTESTED_COLOR;
+        } else if (point.pushingTeam() == yourTeam.opponent()) {
+            // Outnumbered: the enemy is gaining ground even though you're standing on the point.
+            labelKey = "conquest.capture.losing";
+            color = point.pushingTeam().hudColor();
         } else if (activeTeam == yourTeam && point.owner() == yourTeam && flagLevel >= 100) {
             labelKey = "conquest.capture.secured";
             color = activeTeam.hudColor();
