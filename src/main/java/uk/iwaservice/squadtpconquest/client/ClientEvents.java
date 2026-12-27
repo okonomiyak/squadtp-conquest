@@ -1,5 +1,7 @@
 package uk.iwaservice.squadtpconquest.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.Entity;
@@ -17,6 +19,7 @@ import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import org.lwjgl.glfw.GLFW;
 import uk.iwaservice.squadtpconquest.Config;
 import uk.iwaservice.squadtpconquest.SquadTpConquest;
 import uk.iwaservice.squadtpconquest.client.gui.ConquestScoreScreen;
@@ -174,7 +177,10 @@ public final class ClientEvents {
 
     /** Like vanilla's Tab player list: opens while held, closes the instant the key is released. */
     private static void tickHoldToOpenScoreboard(Minecraft mc) {
-        boolean down = mc.player != null && ClientModEvents.OPEN_SCORE_SCREEN.isDown();
+        while (ClientModEvents.OPEN_SCORE_SCREEN.consumeClick()) {
+            // drain, so switching the option off doesn't replay old presses
+        }
+        boolean down = mc.player != null && isPhysicallyDown(mc, ClientModEvents.OPEN_SCORE_SCREEN);
         if (down) {
             // Guards against the key still being held after the player closed the
             // screen manually (e.g. Escape) — don't reopen until they release it.
@@ -188,6 +194,20 @@ public final class ClientEvents {
             }
             scoreboardOpenedByHold = false;
         }
+    }
+
+    /** Unlike {@link KeyMapping#isDown}, stays true while a screen is open (opening one releases every key mapping). */
+    private static boolean isPhysicallyDown(Minecraft mc, KeyMapping mapping) {
+        InputConstants.Key key = mapping.getKey();
+        if (key.equals(InputConstants.UNKNOWN)) {
+            return false;
+        }
+        long window = mc.getWindow().getWindow();
+        return switch (key.getType()) {
+            case KEYSYM -> InputConstants.isKeyDown(window, key.getValue());
+            case MOUSE -> GLFW.glfwGetMouseButton(window, key.getValue()) == GLFW.GLFW_PRESS;
+            case SCANCODE -> mapping.isDown();
+        };
     }
 
     private ClientEvents() {}
