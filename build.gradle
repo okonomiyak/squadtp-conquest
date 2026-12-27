@@ -151,6 +151,9 @@ dependencies {
         runtimeOnly('dev.architectury:architectury-neoforge:13.0.12') { transitive = false }
     }
 
+    // TACZ API (compat/tacz, headshot detection): compile-time only soft dependency, same file as squadtp's.
+    compileOnly 'curse.maven:tacz-1-21-1-1353462:8547439'
+
     // classloadout: compile-time only soft dependency, never shipped or required (see
     // compat/ClassLoadoutCompat). Plain compileOnly/runtimeOnly (not modCompileOnly/
     // modRuntimeOnly) since it's already Mojmap-named, same as squadtp above.

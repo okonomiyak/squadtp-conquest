@@ -1,18 +1,29 @@
 package uk.iwaservice.squadtpconquest.client;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
+import uk.iwaservice.squadtpconquest.SquadTpConquest;
 import uk.iwaservice.squadtpconquest.client.gui.ConquestScreen;
 import uk.iwaservice.squadtpconquest.compat.MapCompat;
 import uk.iwaservice.squadtpconquest.network.ConquestScoreboardPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestSyncPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestZonesPacket;
 import uk.iwaservice.squadtpconquest.network.KillFeedPacket;
+import uk.iwaservice.squadtpconquest.network.NoticePacket;
 import uk.iwaservice.squadtpconquest.network.PinPacket;
 import uk.iwaservice.squadtpconquest.network.RoundResultPacket;
 import uk.iwaservice.squadtpconquest.network.SpotPacket;
 
 /** Client-only entry point for the S2C packets. Never classloaded on a dedicated server. */
 public final class ClientPacketHandler {
+    /** Client-side only (played by location from sounds.json), so these need no registry entry. */
+    private static final SoundEvent KILL_SOUND = SoundEvent.createVariableRangeEvent(
+            ResourceLocation.fromNamespaceAndPath(SquadTpConquest.MODID, "kill"));
+    private static final SoundEvent HEADSHOT_SOUND = SoundEvent.createVariableRangeEvent(
+            ResourceLocation.fromNamespaceAndPath(SquadTpConquest.MODID, "kill_headshot"));
 
     public static void handleSync(ConquestSyncPacket msg) {
         ConquestClientData.apply(msg.points(), msg.ticketsA(), msg.ticketsB(), msg.active(), msg.state(),
@@ -62,6 +73,31 @@ public final class ClientPacketHandler {
         Minecraft mc = Minecraft.getInstance();
         long now = mc.level != null ? mc.level.getGameTime() : 0;
         ConquestClientData.addKillFeedEntry(msg.attackerName(), msg.victimName(), msg.distanceMeters(), now + msg.durationTicks());
+    }
+
+    public static void handleNotice(NoticePacket msg) {
+        switch (msg.kind()) {
+            case KILLED_BY -> ConquestClientData.setKilledBy(msg);
+            case DANGER_ZONE, DANGER_BOUNDARY -> {
+                ConquestClientData.setDanger(msg);
+                play(SoundEvents.NOTE_BLOCK_BIT.value(), msg.amount() <= 3 ? 1.6f : 1.0f, 1.0f);
+            }
+            default -> {
+                ConquestClientData.addScorePopup(msg);
+                if (ClientConfig.KILL_SOUND.get()) {
+                    switch (msg.kind()) {
+                        case KILL -> play(KILL_SOUND, 1.0f, 1.0f);
+                        case HEADSHOT -> play(HEADSHOT_SOUND, 1.0f, 1.0f);
+                        case ASSIST -> play(KILL_SOUND, 1.5f, 0.45f); // the kill sound, lighter
+                        default -> { }
+                    }
+                }
+            }
+        }
+    }
+
+    private static void play(SoundEvent sound, float pitch, float volume) {
+        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(sound, pitch, volume));
     }
 
     public static void handleRoundResult(RoundResultPacket msg) {

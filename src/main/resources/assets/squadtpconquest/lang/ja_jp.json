@@ -202,6 +202,12 @@
   "conquest.hud.koth_vacant": "無人",
   "conquest.hud.kill_feed_entry": "%s → %s (%dm)",
   "conquest.hud.kill_confirm": "%sをキル (%dm)",
+  "conquest.hud.assist": "%sをアシスト",
+  "conquest.hud.defend": "拠点%sを防衛",
+  "conquest.hud.attack": "拠点%sを攻撃",
+  "conquest.hud.capture": "拠点%sを占領",
+  "conquest.hud.revive": "%sを蘇生",
+  "conquest.hud.killed_by": "%sに倒された (%sm)",
 
   "conquest.status.header": "=== コンクエスト状況 ===",
   "conquest.status.mode": "モード: %s",
@@ -332,6 +338,7 @@
   "conquest.result.reopen": "リザルト",
   "squadtpconquest.configuration.holdToOpenScoreboard": "長押しでスコアボードを開く",
   "squadtpconquest.configuration.showZoneParticles": "拠点・エリアのパーティクル表示",
+  "squadtpconquest.configuration.killSound": "キル音",
   "squadtpconquest.configuration.section.squadtpconquest.client.toml": "Squad TP Conquest(クライアント)",
   "squadtpconquest.configuration.section.squadtpconquest.client.toml.title": "クライアント設定",
   "squadtpconquest.configuration.gui": "クライアント設定"

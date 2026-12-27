@@ -30,5 +30,6 @@ public class SquadTpConquest {
         NeoForge.EVENT_BUS.register(SpawnZoneEvents.class);
         NeoForge.EVENT_BUS.register(MikanEvents.class);
         RespawnChoiceRegistry.register(new ConquestRespawnChoiceProvider());
+        uk.iwaservice.squadtpconquest.compat.HeadshotCompat.init();
     }
 }

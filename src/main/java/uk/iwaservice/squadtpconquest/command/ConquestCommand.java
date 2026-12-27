@@ -85,6 +85,7 @@ public final class ConquestCommand {
         CONFIG_KEYS.put("scorePerAssist", intEntry(Config.SCORE_PER_ASSIST));
         CONFIG_KEYS.put("scorePerRevive", intEntry(Config.SCORE_PER_REVIVE));
         CONFIG_KEYS.put("scorePerCapture", intEntry(Config.SCORE_PER_CAPTURE));
+        CONFIG_KEYS.put("scorePerObjectiveKill", intEntry(Config.SCORE_PER_OBJECTIVE_KILL));
         CONFIG_KEYS.put("killFeedDurationSeconds", intEntry(Config.KILL_FEED_DURATION_SECONDS));
         CONFIG_KEYS.put("ticketsPerSectorCapture", intEntry(Config.BT_TICKETS_PER_SECTOR_CAPTURE));
         CONFIG_KEYS.put("sectorRetreatSeconds", intEntry(Config.BT_SECTOR_RETREAT_SECONDS));

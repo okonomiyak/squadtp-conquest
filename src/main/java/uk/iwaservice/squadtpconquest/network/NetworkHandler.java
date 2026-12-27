@@ -15,7 +15,7 @@ public final class NetworkHandler {
     // Bump whenever a packet's wire format changes (field added/removed/reordered).
     // A mismatch then fails the connection handshake with a clear message instead
     // of silently decoding a malformed packet and crashing the client mid-game.
-    private static final String PROTOCOL_VERSION = "29";
+    private static final String PROTOCOL_VERSION = "30";
 
     public static void register(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar(PROTOCOL_VERSION);
@@ -33,6 +33,8 @@ public final class NetworkHandler {
                 (msg, ctx) -> ClientPacketHandler.handleKillFeed(msg));
         registrar.playToClient(RoundResultPacket.TYPE, RoundResultPacket.STREAM_CODEC,
                 (msg, ctx) -> ClientPacketHandler.handleRoundResult(msg));
+        registrar.playToClient(NoticePacket.TYPE, NoticePacket.STREAM_CODEC,
+                (msg, ctx) -> ClientPacketHandler.handleNotice(msg));
     }
 
     public static void send(ServerPlayer player, ConquestSyncPacket packet) {
@@ -56,6 +58,10 @@ public final class NetworkHandler {
     }
 
     public static void send(ServerPlayer player, PinPacket packet) {
+        PacketDistributor.sendToPlayer(player, packet);
+    }
+
+    public static void send(ServerPlayer player, NoticePacket packet) {
         PacketDistributor.sendToPlayer(player, packet);
     }
 

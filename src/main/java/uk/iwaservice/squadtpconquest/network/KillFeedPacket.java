@@ -7,7 +7,7 @@ import net.minecraft.resources.ResourceLocation;
 
 /**
  * Broadcast to every online player when a kill is credited (see
- * {@code ScoreEvents.broadcastKillFeed}), for the top-right kill feed overlay. Names only, not
+ * {@code ScoreEvents.creditKillAndAssists}), for the top-right kill feed overlay. Names only, not
  * UUIDs — the feed is purely cosmetic and doesn't need to resolve back to a player afterward.
  * {@code distanceMeters} is the attacker-victim distance at the moment of the kill, rounded to the
  * nearest block. {@code durationTicks} mirrors {@link SpotPacket}/{@link PinPacket}: the server

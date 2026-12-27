@@ -48,6 +48,7 @@ public final class Config {
     public static final ModConfigSpec.IntValue SCORE_PER_ASSIST;
     public static final ModConfigSpec.IntValue SCORE_PER_REVIVE;
     public static final ModConfigSpec.IntValue SCORE_PER_CAPTURE;
+    public static final ModConfigSpec.IntValue SCORE_PER_OBJECTIVE_KILL;
     public static final ModConfigSpec.IntValue KILL_FEED_DURATION_SECONDS;
 
     public static final ModConfigSpec.IntValue BT_ATTACKER_TICKETS;
@@ -233,6 +234,10 @@ public final class Config {
         SCORE_PER_REVIVE = b
                 .comment("Score points awarded per successful revive.")
                 .defineInRange("scorePerRevive", 50, 0, 10000);
+        SCORE_PER_OBJECTIVE_KILL = b
+                .comment("Extra score points, on top of scorePerKill, for a kill where the killer or the victim is",
+                        "inside a live capture point's radius (attacking or defending it). 0 disables the bonus.")
+                .defineInRange("scorePerObjectiveKill", 50, 0, 10000);
         SCORE_PER_CAPTURE = b
                 .comment("Score points awarded to each player present when a capture point flips to their team",
                         "(conquest/breakthrough only; awarded once per capture, split among whoever's in the",

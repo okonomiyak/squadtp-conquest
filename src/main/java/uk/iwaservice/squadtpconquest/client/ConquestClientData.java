@@ -8,6 +8,7 @@ import uk.iwaservice.squadtpconquest.conquest.Team;
 import uk.iwaservice.squadtpconquest.network.ConquestScoreboardPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestSyncPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestZonesPacket;
+import uk.iwaservice.squadtpconquest.network.NoticePacket;
 import uk.iwaservice.squadtpconquest.network.RoundResultPacket;
 
 import javax.annotation.Nullable;
@@ -34,6 +35,24 @@ public final class ConquestClientData {
     /** Oldest first; capped in {@link #addKillFeedEntry} so a burst of kills can't grow this unbounded. */
     private static final java.util.List<KillFeedEntry> killFeed = new java.util.ArrayList<>();
     private static final int MAX_KILL_FEED_ENTRIES = 5;
+    /** Kills of yours at most this far apart count as one streak (shown as "xN"). */
+    private static final long KILL_STREAK_MILLIS = 5000L;
+    private static long lastOwnKillMillis;
+    private static int ownKillStreak;
+    /** One score line over the hunger bar; {@code streak} is only above 1 for quick successive kills. */
+    public record ScorePopup(NoticePacket notice, int streak, long shownAt) {}
+
+    private static final long POPUP_MILLIS = 5000L;
+    private static final int MAX_POPUPS = 4;
+    /** Oldest first. */
+    private static final List<ScorePopup> popups = new java.util.ArrayList<>();
+    /** Latest {@code KILLED_BY} and danger notice, each shown for a fixed time after arrival. */
+    @Nullable
+    private static NoticePacket killedBy;
+    private static long killedByMillis;
+    @Nullable
+    private static NoticePacket danger;
+    private static long dangerMillis;
 
     private static List<ConquestSyncPacket.PointStatus> points = List.of();
     private static int ticketsA;
@@ -283,6 +302,48 @@ public final class ConquestClientData {
         }
     }
 
+    public static synchronized void addScorePopup(NoticePacket notice) {
+        long now = net.minecraft.Util.getMillis();
+        int streak = 1;
+        if (notice.kind() == NoticePacket.Kind.KILL || notice.kind() == NoticePacket.Kind.HEADSHOT) {
+            ownKillStreak = ownKillStreak > 0 && now - lastOwnKillMillis <= KILL_STREAK_MILLIS ? ownKillStreak + 1 : 1;
+            lastOwnKillMillis = now;
+            streak = ownKillStreak;
+        }
+        popups.add(new ScorePopup(notice, streak, now));
+        while (popups.size() > MAX_POPUPS) {
+            popups.remove(0);
+        }
+    }
+
+    /** Oldest first, expired ones dropped. */
+    public static synchronized List<ScorePopup> getScorePopups() {
+        long now = net.minecraft.Util.getMillis();
+        popups.removeIf(p -> now - p.shownAt() > POPUP_MILLIS);
+        return List.copyOf(popups);
+    }
+
+    public static synchronized void setKilledBy(NoticePacket notice) {
+        killedBy = notice;
+        killedByMillis = net.minecraft.Util.getMillis();
+    }
+
+    @Nullable
+    public static synchronized NoticePacket getKilledBy() {
+        return killedBy != null && net.minecraft.Util.getMillis() - killedByMillis < 6000L ? killedBy : null;
+    }
+
+    public static synchronized void setDanger(NoticePacket notice) {
+        danger = notice;
+        dangerMillis = net.minecraft.Util.getMillis();
+    }
+
+    /** The server repeats the notice every second while in danger, so it fades out shortly after the last one. */
+    @Nullable
+    public static synchronized NoticePacket getDanger() {
+        return danger != null && net.minecraft.Util.getMillis() - dangerMillis < 1300L ? danger : null;
+    }
+
     /** Drops expired kill feed entries. Returns true if anything was removed, so the caller knows to redraw. */
     public static synchronized boolean pruneExpiredKillFeed(long currentGameTime) {
         return killFeed.removeIf(e -> e.expiryGameTime() <= currentGameTime);
@@ -296,6 +357,10 @@ public final class ConquestClientData {
     /** Called on logout: kill feed expiry is measured in absolute world time, meaningless across sessions/servers. */
     public static synchronized void clearKillFeed() {
         killFeed.clear();
+        ownKillStreak = 0;
+        popups.clear();
+        killedBy = null;
+        danger = null;
     }
 
     public static synchronized int getTicketsA() {

@@ -7,6 +7,8 @@ public final class PlayerScore {
     public int assists;
     public int revives;
     public int captures;
+    /** Kills made while the killer or the victim was inside a live capture point's radius. */
+    public int objectiveKills;
     /** Lifetime-only: rounds won/lost (draws and forced stops count for neither); round scores ignore these. */
     public int wins;
     public int losses;

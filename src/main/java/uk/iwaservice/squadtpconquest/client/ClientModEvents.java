@@ -15,6 +15,7 @@ import uk.iwaservice.squadtpconquest.client.gui.ConquestCaptureOverlay;
 import uk.iwaservice.squadtpconquest.client.gui.ConquestHudOverlay;
 import uk.iwaservice.squadtpconquest.client.gui.KillConfirmOverlay;
 import uk.iwaservice.squadtpconquest.client.gui.KillFeedOverlay;
+import uk.iwaservice.squadtpconquest.client.gui.NoticeOverlay;
 
 /** Mod-bus client events: keybind and HUD overlay registration. */
 @EventBusSubscriber(modid = SquadTpConquest.MODID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
@@ -78,6 +79,8 @@ public final class ClientModEvents {
                 KillFeedOverlay.INSTANCE);
         event.registerAboveAll(ResourceLocation.fromNamespaceAndPath(SquadTpConquest.MODID, "conquest_kill_confirm"),
                 KillConfirmOverlay.INSTANCE);
+        event.registerAboveAll(ResourceLocation.fromNamespaceAndPath(SquadTpConquest.MODID, "conquest_notice"),
+                NoticeOverlay.INSTANCE);
     }
 
     private ClientModEvents() {}

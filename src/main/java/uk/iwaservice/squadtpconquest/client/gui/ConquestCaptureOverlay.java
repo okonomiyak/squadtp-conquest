@@ -39,13 +39,7 @@ public class ConquestCaptureOverlay implements LayeredDraw.Layer {
         int width = graphics.guiWidth();
         int height = graphics.guiHeight();
         Team yourTeam = ConquestClientData.getYourTeam();
-        // King of the Hill never moves flags; its hold status lives in the main HUD instead.
-        if (!ConquestClientData.isActive() || !yourTeam.isCombatant()
-                || ConquestClientData.getMode() == GameMode.KOTH) {
-            return;
-        }
-
-        ConquestSyncPacket.PointStatus point = findPointInZone();
+        ConquestSyncPacket.PointStatus point = shownPoint();
         if (point == null) {
             return;
         }
@@ -100,8 +94,18 @@ public class ConquestCaptureOverlay implements LayeredDraw.Layer {
         graphics.fill(barX, barY, barX + fill, barY + BAR_HEIGHT, color);
     }
 
+    /** Whether the indicator is on screen, so other overlays can stay clear of it. */
+    static boolean isShowing() {
+        return shownPoint() != null;
+    }
+
     @Nullable
-    private static ConquestSyncPacket.PointStatus findPointInZone() {
+    private static ConquestSyncPacket.PointStatus shownPoint() {
+        // King of the Hill never moves flags; its hold status lives in the main HUD instead.
+        if (!ConquestClientData.isActive() || !ConquestClientData.getYourTeam().isCombatant()
+                || ConquestClientData.getMode() == GameMode.KOTH) {
+            return null;
+        }
         for (ConquestSyncPacket.PointStatus p : ConquestClientData.getPoints()) {
             if (p.inZone()) {
                 return p;

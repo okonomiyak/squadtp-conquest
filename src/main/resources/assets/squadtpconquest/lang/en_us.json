@@ -202,6 +202,12 @@
   "conquest.hud.koth_vacant": "Vacant",
   "conquest.hud.kill_feed_entry": "%s → %s (%dm)",
   "conquest.hud.kill_confirm": "Killed %s (%dm)",
+  "conquest.hud.assist": "Assist: %s",
+  "conquest.hud.defend": "Defended %s",
+  "conquest.hud.attack": "Attacked %s",
+  "conquest.hud.capture": "Captured %s",
+  "conquest.hud.revive": "Revived %s",
+  "conquest.hud.killed_by": "Killed by %s (%sm)",
 
   "conquest.status.header": "=== Conquest Status ===",
   "conquest.status.mode": "Mode: %s",
@@ -332,6 +338,7 @@
   "conquest.result.reopen": "Results",
   "squadtpconquest.configuration.holdToOpenScoreboard": "Hold to open scoreboard",
   "squadtpconquest.configuration.showZoneParticles": "Show zone particles",
+  "squadtpconquest.configuration.killSound": "Kill sound",
   "squadtpconquest.configuration.section.squadtpconquest.client.toml": "Squad TP Conquest (client)",
   "squadtpconquest.configuration.section.squadtpconquest.client.toml.title": "Client settings",
   "squadtpconquest.configuration.gui": "Client settings"
