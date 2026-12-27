@@ -45,6 +45,7 @@ import uk.iwaservice.squadtpconquest.network.ConquestScoreboardPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestSyncPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestZonesPacket;
 import uk.iwaservice.squadtpconquest.network.NetworkHandler;
+import uk.iwaservice.squadtpconquest.network.NoticePacket;
 import uk.iwaservice.squadtpconquest.network.PinPacket;
 import uk.iwaservice.squadtpconquest.network.RoundResultPacket;
 import uk.iwaservice.squadtpconquest.network.SpotPacket;
@@ -868,6 +869,45 @@ public class ConquestManager extends SavedData {
         setDirty();
     }
 
+    /**
+     * Bonus for a kill fought over a live capture point (killer or victim inside its radius): "defended" when the
+     * killer's team owns the point, "attacked" otherwise. At most one bonus per kill.
+     */
+    public void recordObjectiveKill(ServerPlayer killer, ServerPlayer victim) {
+        int bonus = Config.SCORE_PER_OBJECTIVE_KILL.get();
+        if (bonus <= 0 || state != RoundState.IN_PROGRESS || isRetreating()) {
+            return;
+        }
+        for (CapturePoint point : points.values()) {
+            if (!isLivePoint(point) || !(isInRadius(killer, point) || isInRadius(victim, point))) {
+                continue;
+            }
+            scoreOf(killer.getUUID()).objectiveKills++;
+            lifetimeScoreOf(killer.getUUID()).objectiveKills++;
+            setDirty();
+            NetworkHandler.send(killer, new NoticePacket(point.getOwner() == teamOf(killer.getUUID())
+                    ? NoticePacket.Kind.DEFEND : NoticePacket.Kind.ATTACK, point.getName(), bonus, 0));
+            return;
+        }
+    }
+
+    /** Whether the point is being fought over in the current mode (active sector only, current hill only). */
+    private boolean isLivePoint(CapturePoint point) {
+        return switch (mode) {
+            case CONQUEST -> true;
+            case BREAKTHROUGH -> currentSector() != null && currentSector().getPointNames().contains(point.getName());
+            case KOTH -> point.getName().equals(kothHill);
+            case TDM, SQUAD_DM -> false;
+        };
+    }
+
+    private static boolean isInRadius(ServerPlayer player, CapturePoint point) {
+        BlockPos pos = point.getPos();
+        return player.level().dimension() == point.getDimension()
+                && player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5)
+                <= (double) point.getRadius() * point.getRadius();
+    }
+
     private PlayerScore scoreOf(UUID player) {
         return scores.computeIfAbsent(player, k -> new PlayerScore());
     }
@@ -893,7 +933,8 @@ public class ConquestManager extends SavedData {
         return s.kills * Config.SCORE_PER_KILL.get()
                 + s.assists * Config.SCORE_PER_ASSIST.get()
                 + s.revives * Config.SCORE_PER_REVIVE.get()
-                + s.captures * Config.SCORE_PER_CAPTURE.get();
+                + s.captures * Config.SCORE_PER_CAPTURE.get()
+                + s.objectiveKills * Config.SCORE_PER_OBJECTIVE_KILL.get();
     }
 
     /** This round's score minus whatever the player has already spent on call-ins this round. */
@@ -1640,8 +1681,7 @@ public class ConquestManager extends SavedData {
                 zoneIntrusionSeconds.remove(key);
                 player.hurt(player.damageSources().genericKill(), Float.MAX_VALUE);
             } else {
-                player.displayClientMessage(Component.translatable("conquest.msg.zone_warning", remaining)
-                        .withStyle(ChatFormatting.RED), true);
+                NetworkHandler.send(player, new NoticePacket(NoticePacket.Kind.DANGER_ZONE, "", remaining, 0));
             }
         }
     }
@@ -2128,8 +2168,7 @@ public class ConquestManager extends SavedData {
                 boundaryOutsideSeconds.remove(uuid);
                 player.hurt(player.damageSources().genericKill(), Float.MAX_VALUE);
             } else {
-                player.displayClientMessage(Component.translatable("conquest.msg.boundary_warning", remaining)
-                        .withStyle(ChatFormatting.RED), true);
+                NetworkHandler.send(player, new NoticePacket(NoticePacket.Kind.DANGER_BOUNDARY, "", remaining, 0));
             }
         }
     }
@@ -3326,6 +3365,11 @@ public class ConquestManager extends SavedData {
                 for (UUID uuid : occ.inZone()) {
                     if (teamOf(uuid) == holder) {
                         recordCapture(uuid);
+                        ServerPlayer capturer = server.getPlayerList().getPlayer(uuid);
+                        if (capturer != null) {
+                            NetworkHandler.send(capturer, new NoticePacket(NoticePacket.Kind.CAPTURE,
+                                    point.getName(), Config.SCORE_PER_CAPTURE.get(), 0));
+                        }
                     }
                 }
                 if (mode == GameMode.BREAKTHROUGH && holder == attackerTeam) {
@@ -4421,6 +4465,7 @@ public class ConquestManager extends SavedData {
             score.assists = s.getInt("Assists");
             score.revives = s.getInt("Revives");
             score.captures = s.getInt("Captures");
+            score.objectiveKills = s.getInt("ObjectiveKills");
             score.spent = s.getInt("Spent");
             manager.scores.put(s.getUUID("Uuid"), score);
         }
@@ -4433,6 +4478,7 @@ public class ConquestManager extends SavedData {
             score.assists = s.getInt("Assists");
             score.revives = s.getInt("Revives");
             score.captures = s.getInt("Captures");
+            score.objectiveKills = s.getInt("ObjectiveKills");
             score.wins = s.getInt("Wins");
             score.losses = s.getInt("Losses");
             manager.lifetimeScores.put(s.getUUID("Uuid"), score);
@@ -4612,6 +4658,7 @@ public class ConquestManager extends SavedData {
             s.putInt("Assists", e.getValue().assists);
             s.putInt("Revives", e.getValue().revives);
             s.putInt("Captures", e.getValue().captures);
+            s.putInt("ObjectiveKills", e.getValue().objectiveKills);
             s.putInt("Spent", e.getValue().spent);
             scoreList.add(s);
         }
@@ -4625,6 +4672,7 @@ public class ConquestManager extends SavedData {
             s.putInt("Assists", e.getValue().assists);
             s.putInt("Revives", e.getValue().revives);
             s.putInt("Captures", e.getValue().captures);
+            s.putInt("ObjectiveKills", e.getValue().objectiveKills);
             s.putInt("Wins", e.getValue().wins);
             s.putInt("Losses", e.getValue().losses);
             lifetimeScoreList.add(s);

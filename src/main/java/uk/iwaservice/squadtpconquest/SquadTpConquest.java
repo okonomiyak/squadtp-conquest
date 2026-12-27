@@ -35,6 +35,7 @@ public class SquadTpConquest {
         MinecraftForge.EVENT_BUS.register(SpawnZoneEvents.class);
         MinecraftForge.EVENT_BUS.register(MikanEvents.class);
         RespawnChoiceRegistry.register(new ConquestRespawnChoiceProvider());
+        uk.iwaservice.squadtpconquest.compat.HeadshotCompat.init();
     }
 
     private void commonSetup(FMLCommonSetupEvent event) {

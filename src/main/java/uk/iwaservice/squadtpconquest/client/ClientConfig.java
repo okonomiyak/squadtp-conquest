@@ -8,6 +8,7 @@ public final class ClientConfig {
 
     public static final ForgeConfigSpec.BooleanValue HOLD_TO_OPEN_SCOREBOARD;
     public static final ForgeConfigSpec.BooleanValue SHOW_ZONE_PARTICLES;
+    public static final ForgeConfigSpec.BooleanValue KILL_SOUND;
 
     static {
         ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
@@ -20,6 +21,9 @@ public final class ClientConfig {
         SHOW_ZONE_PARTICLES = b
                 .comment("Show capture point rings and zone outlines as particles.")
                 .define("showZoneParticles", true);
+        KILL_SOUND = b
+                .comment("Play a sound when you down or kill an enemy.")
+                .define("killSound", true);
         b.pop();
 
         SPEC = b.build();

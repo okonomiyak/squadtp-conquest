@@ -1,0 +1,8 @@
+{
+  "kill": {
+    "sounds": ["squadtpconquest:kill"]
+  },
+  "kill_headshot": {
+    "sounds": ["squadtpconquest:kill_headshot"]
+  }
+}

@@ -140,6 +140,9 @@ dependencies {
         modRuntimeOnly 'curse.maven:curios-309927:6418456'
     }
 
+    // TACZ API (compat/tacz, headshot detection): compile-time only soft dependency, same file as squadtp's.
+    modCompileOnly 'curse.maven:timeless-and-classics-zero-1028108:8141310'
+
     // classloadout: compile-time only soft dependency, never shipped or required (see
     // compat/classloadout). No separate thin "API" jar exists (unlike JourneyMap), so this is
     // the full mod jar; modCompileOnly (not plain compileOnly) so MDG remaps it like squadtp.
