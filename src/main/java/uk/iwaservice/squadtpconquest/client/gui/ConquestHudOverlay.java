@@ -198,8 +198,14 @@ public class ConquestHudOverlay implements IGuiOverlay {
         boolean showAttackerInfo = spectating || yourTeam == attackerTeam;
         int barY = BAR_Y;
 
+        int seconds = ConquestClientData.getSectorSecondsRemaining();
+        boolean retreating = ConquestClientData.isRetreating();
+        Component time = Component.translatable(retreating ? "conquest.hud.retreat_time" : "conquest.hud.sector_time",
+                String.format("%d:%02d", seconds / 60, seconds % 60))
+                .withStyle(retreating ? ChatFormatting.YELLOW : seconds <= 30 ? ChatFormatting.RED : ChatFormatting.WHITE);
         graphics.drawCenteredString(font, Component.translatable("conquest.hud.sector",
-                ConquestClientData.getSectorIndex(), ConquestClientData.getSectorCount()), width / 2, barY - 10, 0xFFFFFF);
+                ConquestClientData.getSectorIndex(), ConquestClientData.getSectorCount()).append(" ・ ").append(time),
+                width / 2, barY - 10, 0xFFFFFF);
 
         if (showAttackerInfo) {
             int barX = (width - BAR_WIDTH) / 2;

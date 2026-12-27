@@ -30,16 +30,17 @@ public record ConquestSyncPacket(List<PointStatus> points,
                                   List<SquadStatus> joinableSquads,
                                   List<SdmSquadStatus> sdmSquads, int yourSdmSquad, int sdmKillLimit,
                                   String kothHill, String kothNextHill, int kothSecondsToRotate, int kothTargetScore,
-                                  Team kothHolder) {
+                                  Team kothHolder, int sectorSecondsRemaining, boolean retreating) {
 
     /**
      * One capture point as seen by a specific viewer (contested/inZone are per-viewer).
      * {@code active} is false for breakthrough points outside the currently active sector
      * (locked ahead, or already cleared behind the front line) — always true in other modes.
+     * {@code pushingTeam} is the side with more players in the zone (NEUTRAL when even or empty).
      * {@code sectorNumber} is 0 outside breakthrough or for a point not assigned to any sector.
      */
     public record PointStatus(String name, int radius, Team owner, Team capturingTeam, double flagLevel,
-                               boolean contested, boolean inZone, boolean active, int sectorNumber,
+                               boolean contested, Team pushingTeam, boolean inZone, boolean active, int sectorNumber,
                                ResourceLocation dimension, BlockPos pos) {}
 
     /** One registered /conquest callin, for the player-facing GUI list (see availableScore). */
@@ -69,6 +70,9 @@ public record ConquestSyncPacket(List<PointStatus> points,
      * next hill ("" = none; both "" outside KOTH), {@code kothSecondsToRotate} counts down to the move,
      * {@code kothTargetScore} is the score to win and {@code kothHolder} the team holding the hill alone
      * (NEUTRAL when contested or empty). In KOTH, PointStatus.active marks exactly the hill and the next hill.
+     *
+     * <p>Breakthrough: {@code sectorSecondsRemaining} counts down the active sector's time limit, or the
+     * retreat phase while {@code retreating}.
      */
 
     public static void encode(ConquestSyncPacket msg, FriendlyByteBuf buf) {
@@ -80,6 +84,7 @@ public record ConquestSyncPacket(List<PointStatus> points,
             buf.writeEnum(p.capturingTeam());
             buf.writeDouble(p.flagLevel());
             buf.writeBoolean(p.contested());
+            buf.writeEnum(p.pushingTeam());
             buf.writeBoolean(p.inZone());
             buf.writeBoolean(p.active());
             buf.writeVarInt(p.sectorNumber());
@@ -133,6 +138,8 @@ public record ConquestSyncPacket(List<PointStatus> points,
         buf.writeVarInt(msg.kothSecondsToRotate);
         buf.writeVarInt(msg.kothTargetScore);
         buf.writeEnum(msg.kothHolder);
+        buf.writeVarInt(msg.sectorSecondsRemaining);
+        buf.writeBoolean(msg.retreating);
     }
 
     public static ConquestSyncPacket decode(FriendlyByteBuf buf) {
@@ -140,7 +147,7 @@ public record ConquestSyncPacket(List<PointStatus> points,
         List<PointStatus> points = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             points.add(new PointStatus(buf.readUtf(), buf.readVarInt(), buf.readEnum(Team.class),
-                    buf.readEnum(Team.class), buf.readDouble(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(),
+                    buf.readEnum(Team.class), buf.readDouble(), buf.readBoolean(), buf.readEnum(Team.class), buf.readBoolean(), buf.readBoolean(),
                     buf.readVarInt(), buf.readResourceLocation(), buf.readBlockPos()));
         }
         int ticketsA = buf.readVarInt();
@@ -193,10 +200,13 @@ public record ConquestSyncPacket(List<PointStatus> points,
         int kothSecondsToRotate = buf.readVarInt();
         int kothTargetScore = buf.readVarInt();
         Team kothHolder = buf.readEnum(Team.class);
+        int sectorSecondsRemaining = buf.readVarInt();
+        boolean retreating = buf.readBoolean();
         return new ConquestSyncPacket(points, ticketsA, ticketsB, active, state, mode, yourTeam, canAdmin, openScreen,
                 attackerTeam, sectorIndex, sectorCount, attackerTickets, attackerTicketsMax, tdmStartingTickets,
                 callIns, availableScore, joinableSquads, sdmSquads, yourSdmSquad, sdmKillLimit,
-                kothHill, kothNextHill, kothSecondsToRotate, kothTargetScore, kothHolder);
+                kothHill, kothNextHill, kothSecondsToRotate, kothTargetScore, kothHolder,
+                sectorSecondsRemaining, retreating);
     }
 
     public static void handle(ConquestSyncPacket msg, java.util.function.Supplier<NetworkEvent.Context> ctx) {
