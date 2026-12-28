@@ -3,6 +3,9 @@ package uk.iwaservice.squadtpconquest;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.OwnableEntity;
+import net.minecraft.world.entity.TraceableEntity;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.bus.api.EventPriority;
@@ -19,6 +22,7 @@ import uk.iwaservice.squadtpconquest.network.KillFeedPacket;
 import uk.iwaservice.squadtpconquest.network.NetworkHandler;
 import uk.iwaservice.squadtpconquest.network.NoticePacket;
 
+import javax.annotation.Nullable;
 import java.util.UUID;
 
 /**
@@ -33,7 +37,8 @@ public final class ScoreEvents {
         if (!(event.getEntity() instanceof ServerPlayer victim)) {
             return;
         }
-        if (!(event.getSource().getEntity() instanceof ServerPlayer attacker) || attacker == victim) {
+        ServerPlayer attacker = attackerOf(victim.server, event.getSource());
+        if (attacker == null || attacker == victim) {
             return;
         }
         MinecraftServer server = victim.server;
@@ -78,7 +83,8 @@ public final class ScoreEvents {
     private static void creditKillAndAssists(ConquestManager manager, ServerPlayer victim, DamageSource source) {
         MinecraftServer server = victim.server;
         UUID killerUuid = null;
-        if (source.getEntity() instanceof ServerPlayer killer && manager.teamOf(killer.getUUID()).isCombatant()
+        ServerPlayer killer = attackerOf(server, source);
+        if (killer != null && manager.teamOf(killer.getUUID()).isCombatant()
                 && !manager.sameSide(killer.getUUID(), victim.getUUID())) {
             manager.recordKill(server, killer.getUUID());
             manager.recordObjectiveKill(killer, victim);
@@ -155,6 +161,26 @@ public final class ScoreEvents {
             NetworkHandler.send(reviver, new NoticePacket(NoticePacket.Kind.REVIVE,
                     target.getGameProfile().getName(), Config.SCORE_PER_REVIVE.get(), 0));
         }
+    }
+
+    /**
+     * The player behind the damage. A placed device (claymore, C4, mine, ...) that is shot or caught in a blast names
+     * itself as the attacker instead of whoever placed it, so owned entities are traced back to their owner.
+     */
+    @Nullable
+    private static ServerPlayer attackerOf(MinecraftServer server, DamageSource source) {
+        for (Entity entity : new Entity[]{source.getEntity(), source.getDirectEntity()}) {
+            if (entity instanceof ServerPlayer player) {
+                return player;
+            }
+            if (entity instanceof OwnableEntity ownable && ownable.getOwnerUUID() != null) {
+                return server.getPlayerList().getPlayer(ownable.getOwnerUUID());
+            }
+            if (entity instanceof TraceableEntity traceable && traceable.getOwner() instanceof ServerPlayer owner) {
+                return owner;
+            }
+        }
+        return null;
     }
 
     private ScoreEvents() {}
