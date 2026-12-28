@@ -84,6 +84,8 @@ public final class MapPreset {
     private final ZoneBox boundary;
     @Nullable
     private final ZoneBox terrain;
+    @Nullable
+    private final ZoneBox vehicleArea;
     private final List<ProtectZone> protectZones;
     private final List<SpawnZone> spawnZones;
     private final List<String> protectedBlocks;
@@ -94,6 +96,7 @@ public final class MapPreset {
                       @Nullable ResourceKey<Level> spawnA2Dim, @Nullable BlockPos spawnA2Pos,
                       @Nullable ResourceKey<Level> spawnB2Dim, @Nullable BlockPos spawnB2Pos,
                       @Nullable ZoneBox zoneA, @Nullable ZoneBox zoneB, @Nullable ZoneBox boundary, @Nullable ZoneBox terrain,
+                      @Nullable ZoneBox vehicleArea,
                       List<ProtectZone> protectZones, List<SpawnZone> spawnZones, List<String> protectedBlocks) {
         this.name = name;
         this.mode = mode;
@@ -110,6 +113,7 @@ public final class MapPreset {
         this.zoneB = zoneB;
         this.boundary = boundary;
         this.terrain = terrain;
+        this.vehicleArea = vehicleArea;
         this.protectZones = protectZones;
         this.spawnZones = spawnZones;
         this.protectedBlocks = protectedBlocks;
@@ -187,6 +191,11 @@ public final class MapPreset {
         return terrain;
     }
 
+    @Nullable
+    public ZoneBox getVehicleArea() {
+        return vehicleArea;
+    }
+
     public List<ProtectZone> getProtectZones() {
         return protectZones;
     }
@@ -237,6 +246,9 @@ public final class MapPreset {
         }
         if (terrain != null) {
             tag.put("Terrain", terrain.save());
+        }
+        if (vehicleArea != null) {
+            tag.put("VehicleArea", vehicleArea.save());
         }
         ListTag protectZoneList = new ListTag();
         for (ProtectZone zone : protectZones) {
@@ -292,6 +304,7 @@ public final class MapPreset {
         ZoneBox zoneB = tag.contains("ZoneB") ? ZoneBox.load(tag.getCompound("ZoneB")) : null;
         ZoneBox boundary = tag.contains("Boundary") ? ZoneBox.load(tag.getCompound("Boundary")) : null;
         ZoneBox terrain = tag.contains("Terrain") ? ZoneBox.load(tag.getCompound("Terrain")) : null;
+        ZoneBox vehicleArea = tag.contains("VehicleArea") ? ZoneBox.load(tag.getCompound("VehicleArea")) : null;
         List<ProtectZone> protectZones = new ArrayList<>();
         ListTag protectZoneList = tag.getList("ProtectZones", Tag.TAG_COMPOUND);
         for (int i = 0; i < protectZoneList.size(); i++) {
@@ -309,6 +322,6 @@ public final class MapPreset {
         }
         return new MapPreset(name, mode, points, spawnADim, spawnAPos, spawnBDim, spawnBPos,
                 spawnA2Dim, spawnA2Pos, spawnB2Dim, spawnB2Pos,
-                zoneA, zoneB, boundary, terrain, protectZones, spawnZones, protectedBlocks);
+                zoneA, zoneB, boundary, terrain, vehicleArea, protectZones, spawnZones, protectedBlocks);
     }
 }

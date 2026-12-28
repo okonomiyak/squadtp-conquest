@@ -582,6 +582,8 @@ public class ConquestScreen extends Screen {
         addArea(info, "boundary", "conquest boundary set", selected, PAD, cursor, third);
         addArea(info, "terrain", "conquest terrain set", selected, PAD + third + 4, cursor, third);
         addArea(info, "range", "conquest range set", selected, PAD + 2 * (third + 4), cursor, third);
+        cursor += 18;
+        addArea(info, "vehiclearea", "conquest vehiclearea set", selected, PAD, cursor, inner);
         cursor += 20;
 
         String suggestion = info.freeZoneName();

@@ -35,6 +35,7 @@ import uk.iwaservice.squadtp.squad.ReviveSystem;
 import uk.iwaservice.squadtp.squad.Squad;
 import uk.iwaservice.squadtp.squad.SquadManager;
 import uk.iwaservice.squadtp.squad.TeleportHelper;
+import uk.iwaservice.squadtpconquest.compat.VehicleCompat;
 import uk.iwaservice.squadtpconquest.Config;
 import uk.iwaservice.squadtpconquest.compat.ClassLoadoutCompat;
 import uk.iwaservice.squadtpconquest.network.AdminInfoPacket;
@@ -87,6 +88,7 @@ public class ConquestManager extends SavedData {
     private final CallIns callIns = new CallIns(this);
     private final Careers careers = new Careers(this);
     private final BattleTerrain terrain = new BattleTerrain(this);
+    private final VehicleArea vehicleArea = new VehicleArea(this);
     private final TrainingRange range = new TrainingRange(this);
     /** Player UUID -> assigned team (players absent from the map are NEUTRAL). */
     private final Map<UUID, Team> playerTeams = new HashMap<>();
@@ -133,7 +135,8 @@ public class ConquestManager extends SavedData {
     private static final int SPAWN_ZONE_RGB = 0xFAD933;
     /** Purple: terrain preservation area outline (team/range/spawn colors are blue/red/green/cyan/yellow/gray). */
     private static final int TERRAIN_ZONE_RGB = 0xB05FE0;
-    /** Wall around the area Breakthrough combatants must stay in. */
+    private static final int VEHICLE_ZONE_RGB = 0x55CCFF;
+    /** Wall around the area combatants must stay in. */
     private static final int COMBAT_AREA_RGB = 0xFF6A2B;
 
     /** What the scoreboard screen shows apart from the (client-extrapolated) round timer. */
@@ -270,7 +273,7 @@ public class ConquestManager extends SavedData {
     /** Fresh world only (see {@link #get}): seeds a built-in blank "Normal" preset to reset to. */
     public ConquestManager() {
         presets.put("Normal", new MapPreset("Normal", GameMode.CONQUEST, List.of(),
-                null, null, null, null, null, null, null, null, null, null, null, null, List.of(), List.of(), List.of()));
+                null, null, null, null, null, null, null, null, null, null, null, null, null, List.of(), List.of(), List.of()));
     }
 
     // --- accessors ---
@@ -884,6 +887,10 @@ public class ConquestManager extends SavedData {
 
     public BattleTerrain terrain() {
         return terrain;
+    }
+
+    public VehicleArea vehicleArea() {
+        return vehicleArea;
     }
 
     public TrainingRange range() {
@@ -1649,6 +1656,9 @@ public class ConquestManager extends SavedData {
             if (!inside && isRetreating() && teamOf(uuid) != attackerTeam) {
                 inside = isInCombatArea(player, retreatTarget());
             }
+            if (!inside && VehicleCompat.isInVehicle(player)) {
+                inside = vehicleArea.contains(player);
+            }
             if (inside) {
                 boundaryOutsideSeconds.remove(uuid);
                 continue;
@@ -1701,7 +1711,7 @@ public class ConquestManager extends SavedData {
                 && isInside(entity, sector.getCombatAreaDim(), sector.getCombatAreaMin(), sector.getCombatAreaMax());
     }
 
-    private static boolean isInside(Entity entity, @Nullable ResourceKey<Level> dim, BlockPos min, BlockPos max) {
+    static boolean isInside(Entity entity, @Nullable ResourceKey<Level> dim, BlockPos min, BlockPos max) {
         return entity.level().dimension() == dim
                 && entity.getX() >= min.getX() && entity.getX() < max.getX() + 1
                 && entity.getY() >= min.getY() && entity.getY() < max.getY() + 1
@@ -1809,7 +1819,7 @@ public class ConquestManager extends SavedData {
         MapPreset.ZoneBox terrainBox = terrain.toPreset();
         presets.put(name, new MapPreset(name, mode, layout, spawnADim, spawnAPos, spawnBDim, spawnBPos,
                 spawnA2Dim, spawnA2Pos, spawnB2Dim, spawnB2Pos,
-                zoneABox, zoneBBox, boundaryBox, terrainBox, new ArrayList<>(protectZones.values()),
+                zoneABox, zoneBBox, boundaryBox, terrainBox, vehicleArea.toPreset(), new ArrayList<>(protectZones.values()),
                 new ArrayList<>(spawnZones.values()), new ArrayList<>(protectedBlocks)));
         setDirty();
     }
@@ -1881,6 +1891,7 @@ public class ConquestManager extends SavedData {
 
         // After the boundary/sectors above, since it drops the snapshot taken under the previous ones.
         terrain.applyPreset(preset.getTerrain());
+        vehicleArea.applyPreset(preset.getVehicleArea());
 
         setDirty();
         return LoadPresetResult.OK;
@@ -3282,6 +3293,9 @@ public class ConquestManager extends SavedData {
         if (terrain.hasTerrainArea()) {
             areasSet.add("terrain");
         }
+        if (vehicleArea.getMin() != null) {
+            areasSet.add("vehiclearea");
+        }
         if (range.getRangeMin() != null) {
             areasSet.add("range");
         }
@@ -3403,15 +3417,13 @@ public class ConquestManager extends SavedData {
         for (SpawnZone zone : getSpawnZones()) {
             addBox(boxes, zone.getDim(), zone.getMin(), zone.getMax(), SPAWN_ZONE_RGB);
         }
-        boolean breakthrough = mode == GameMode.BREAKTHROUGH;
         Sector activeSector = currentSector();
         if (activeSector != null && activeSector.getCombatAreaDim() != null
                 && activeSector.getCombatAreaMin() != null && activeSector.getCombatAreaMax() != null) {
             addBox(boxes, activeSector.getCombatAreaDim(), activeSector.getCombatAreaMin(), activeSector.getCombatAreaMax(),
-                    breakthrough ? COMBAT_AREA_RGB : Team.NEUTRAL.zoneRgb(), breakthrough);
+                    COMBAT_AREA_RGB, true);
         } else {
-            addBox(boxes, getBoundaryDim(), getBoundaryMin(), getBoundaryMax(),
-                    breakthrough ? COMBAT_AREA_RGB : Team.NEUTRAL.zoneRgb(), breakthrough);
+            addBox(boxes, getBoundaryDim(), getBoundaryMin(), getBoundaryMax(), COMBAT_AREA_RGB, true);
         }
         Sector next = isRetreating() ? retreatTarget() : null;
         if (next != null) {
@@ -3419,6 +3431,13 @@ public class ConquestManager extends SavedData {
             addBox(boxes, next.getCombatAreaDim(), next.getCombatAreaMin(), next.getCombatAreaMax(), defenderTeam().zoneRgb(), true);
         }
         addBox(boxes, terrain.getTerrainDim(), terrain.getTerrainMin(), terrain.getTerrainMax(), TERRAIN_ZONE_RGB);
+        BlockPos vehicleMin = vehicleArea.getMin();
+        BlockPos vehicleMax = vehicleArea.getMax();
+        if ((state == RoundState.STARTING || state == RoundState.IN_PROGRESS)
+                && vehicleArea.getDim() != null && vehicleMin != null && vehicleMax != null) {
+            boxes.add(new ConquestZonesPacket.Box(vehicleArea.getDim().location(), vehicleMin, vehicleMax,
+                    VEHICLE_ZONE_RGB, true, true));
+        }
         for (Team team : new Team[]{Team.A, Team.B}) {
             ResourceKey<Level> dim = getTeamBeaconDim(team);
             BlockPos pos = getTeamBeaconPos(team);
@@ -3438,7 +3457,7 @@ public class ConquestManager extends SavedData {
     private static void addBox(List<ConquestZonesPacket.Box> boxes, @Nullable ResourceKey<Level> dim,
                                @Nullable BlockPos min, @Nullable BlockPos max, int rgb, boolean wall) {
         if (dim != null && min != null && max != null) {
-            boxes.add(new ConquestZonesPacket.Box(dim.location(), min, max, rgb, wall));
+            boxes.add(new ConquestZonesPacket.Box(dim.location(), min, max, rgb, wall, false));
         }
     }
 
@@ -3994,6 +4013,7 @@ public class ConquestManager extends SavedData {
             }
         }
         manager.terrain.load(tag);
+        manager.vehicleArea.load(tag);
         manager.range.load(tag);
         ListTag scoreList = tag.getList("Scores", Tag.TAG_COMPOUND);
         for (int i = 0; i < scoreList.size(); i++) {
@@ -4166,6 +4186,7 @@ public class ConquestManager extends SavedData {
             }
         }
         terrain.save(tag);
+        vehicleArea.save(tag);
         range.save(tag);
         ListTag scoreList = new ListTag();
         for (Map.Entry<UUID, PlayerScore> e : scores.entrySet()) {
