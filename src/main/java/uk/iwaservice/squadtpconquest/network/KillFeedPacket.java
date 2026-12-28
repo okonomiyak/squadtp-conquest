@@ -13,7 +13,8 @@ import net.minecraft.resources.ResourceLocation;
  * nearest block. {@code durationTicks} mirrors {@link SpotPacket}/{@link PinPacket}: the server
  * owns {@code killFeedDurationSeconds}, the client just counts the given tick count down locally.
  */
-public record KillFeedPacket(String attackerName, String victimName, int distanceMeters, int durationTicks) implements CustomPacketPayload {
+public record KillFeedPacket(String attackerName, String victimName, int distanceMeters, int durationTicks,
+                             int attackerLevel, int victimLevel) implements CustomPacketPayload {
 
     public static final Type<KillFeedPacket> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(uk.iwaservice.squadtpconquest.SquadTpConquest.MODID, "kill_feed"));
@@ -31,9 +32,12 @@ public record KillFeedPacket(String attackerName, String victimName, int distanc
         buf.writeUtf(msg.victimName);
         buf.writeVarInt(msg.distanceMeters);
         buf.writeVarInt(msg.durationTicks);
+        buf.writeVarInt(msg.attackerLevel);
+        buf.writeVarInt(msg.victimLevel);
     }
 
     public static KillFeedPacket decode(FriendlyByteBuf buf) {
-        return new KillFeedPacket(buf.readUtf(), buf.readUtf(), buf.readVarInt(), buf.readVarInt());
+        return new KillFeedPacket(buf.readUtf(), buf.readUtf(), buf.readVarInt(), buf.readVarInt(),
+                buf.readVarInt(), buf.readVarInt());
     }
 }

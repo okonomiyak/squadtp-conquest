@@ -6,7 +6,9 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.LayeredDraw;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import uk.iwaservice.squadtpconquest.client.ConquestClientData;
+import uk.iwaservice.squadtpconquest.conquest.Rank;
 
 import java.util.List;
 
@@ -40,9 +42,20 @@ public class KillFeedOverlay implements LayeredDraw.Layer {
             // Oldest first in the list; render newest (last added) at the top.
             ConquestClientData.KillFeedEntry entry = entries.get(entries.size() - 1 - i);
             Component line = Component.translatable("conquest.hud.kill_feed_entry",
-                    entry.attackerName(), entry.victimName(), entry.distanceMeters());
+                    withLevel(entry.attackerLevel(), entry.attackerName()),
+                    withLevel(entry.victimLevel(), entry.victimName()), entry.distanceMeters());
             int y = TOP_Y + i * LINE_HEIGHT;
             graphics.drawString(font, line, width - PAD - font.width(line), y, 0xFFFFFF);
         }
+    }
+
+    /** "[level] " in the rank colour. */
+    static MutableComponent levelTag(int level) {
+        return Component.literal("[" + level + "] ").withStyle(style -> style.withColor(Rank.color(level)));
+    }
+
+    private static Component withLevel(int level, String name) {
+        // Appended to an empty root so the name doesn't inherit the tag's colour.
+        return Component.empty().append(levelTag(level)).append(name);
     }
 }

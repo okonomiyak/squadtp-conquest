@@ -18,7 +18,15 @@ public record NoticePacket(Kind kind, String name, int amount, int distance) imp
         /** The viewer is about to be executed for being in an enemy area / outside the battlefield. */
         DANGER_ZONE, DANGER_BOUNDARY,
         /** Team announcements about the front, for the banner under the point icons; {@code name} is the point or sector. */
-        POINT_TAKEN, POINT_LOST, SECTOR_TAKEN, SECTOR_LOST, FRONT_PUSH, FRONT_HOLD
+        POINT_TAKEN, POINT_LOST, SECTOR_TAKEN, SECTOR_LOST, FRONT_PUSH, FRONT_HOLD,
+        /** Kill streak bonus: {@code amount} is the score, {@code distance} the streak count. */
+        STREAK,
+        /** {@code amount} is the new level. */
+        RANK_UP,
+        /** {@code name} is the {@code Medal}, {@code amount} its tier (0 for round medals). */
+        MEDAL,
+        /** Daily mission done: {@code name} is the {@code Stat}, {@code amount} the score, {@code distance} the target. */
+        MISSION
     }
 
     public static final Type<NoticePacket> TYPE =

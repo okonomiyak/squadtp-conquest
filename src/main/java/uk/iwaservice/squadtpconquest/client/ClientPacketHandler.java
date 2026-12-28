@@ -1,14 +1,20 @@
 package uk.iwaservice.squadtpconquest.client;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import uk.iwaservice.squadtpconquest.SquadTpConquest;
 import uk.iwaservice.squadtpconquest.client.gui.ConquestScreen;
 import uk.iwaservice.squadtpconquest.compat.MapCompat;
+import uk.iwaservice.squadtpconquest.conquest.Medal;
+import uk.iwaservice.squadtpconquest.conquest.Rank;
+import uk.iwaservice.squadtpconquest.conquest.Stat;
 import uk.iwaservice.squadtpconquest.network.AdminInfoPacket;
+import uk.iwaservice.squadtpconquest.network.CareerPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestScoreboardPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestSyncPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestZonesPacket;
@@ -83,7 +89,8 @@ public final class ClientPacketHandler {
     public static void handleKillFeed(KillFeedPacket msg) {
         Minecraft mc = Minecraft.getInstance();
         long now = mc.level != null ? mc.level.getGameTime() : 0;
-        ConquestClientData.addKillFeedEntry(msg.attackerName(), msg.victimName(), msg.distanceMeters(), now + msg.durationTicks());
+        ConquestClientData.addKillFeedEntry(msg.attackerName(), msg.victimName(), msg.distanceMeters(), now + msg.durationTicks(),
+                msg.attackerLevel(), msg.victimLevel());
     }
 
     public static void handleNotice(NoticePacket msg) {
@@ -95,6 +102,21 @@ public final class ClientPacketHandler {
                 ConquestClientData.setDanger(msg);
                 play(SoundEvents.NOTE_BLOCK_BIT.value(), msg.amount() <= 3 ? 1.6f : 1.0f, 1.0f);
             }
+            case RANK_UP -> {
+                toast(Component.translatable("conquest.career.toast.rank_up"),
+                        Component.translatable("conquest.career.level", msg.amount())
+                                .append(" ").append(Component.translatable(Rank.titleKey(msg.amount()))));
+                play(SoundEvents.PLAYER_LEVELUP, 1.0f, 0.6f);
+            }
+            case MEDAL -> {
+                Component name = Component.translatable(Medal.valueOf(msg.name()).key());
+                toast(Component.translatable("conquest.career.toast.medal"), msg.amount() == 0 ? name
+                        : Component.empty().append(name).append(" - ")
+                                .append(Component.translatable("conquest.career.tier." + msg.amount())));
+            }
+            case MISSION -> toast(Component.translatable("conquest.career.toast.mission"),
+                    Component.translatable(Stat.valueOf(msg.name()).missionKey(), msg.distance())
+                            .append(" (+" + msg.amount() + ")"));
             default -> {
                 ConquestClientData.addScorePopup(msg);
                 if (msg.kind() == NoticePacket.Kind.CAPTURE && ClientConfig.CAPTURE_SOUND.get()) {
@@ -110,6 +132,16 @@ public final class ClientPacketHandler {
                 }
             }
         }
+    }
+
+    /** Always a new toast, so several queue up instead of replacing each other. */
+    private static void toast(Component title, Component detail) {
+        Minecraft mc = Minecraft.getInstance();
+        mc.getToasts().addToast(SystemToast.multiline(mc, SystemToast.SystemToastId.PERIODIC_NOTIFICATION, title, detail));
+    }
+
+    public static void handleCareer(CareerPacket msg) {
+        ConquestClientData.setCareer(msg);
     }
 
     private static void play(SoundEvent sound, float pitch, float volume) {

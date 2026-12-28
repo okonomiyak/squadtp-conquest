@@ -1,6 +1,7 @@
 package uk.iwaservice.squadtpconquest.command;
 
 import net.minecraft.core.registries.BuiltInRegistries;
+import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
@@ -10,6 +11,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.GameProfileArgument;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.commands.Commands;
@@ -87,6 +89,8 @@ public final class ConquestCommand {
         CONFIG_KEYS.put("scorePerRevive", intEntry(Config.SCORE_PER_REVIVE));
         CONFIG_KEYS.put("scorePerCapture", intEntry(Config.SCORE_PER_CAPTURE));
         CONFIG_KEYS.put("scorePerObjectiveKill", intEntry(Config.SCORE_PER_OBJECTIVE_KILL));
+        CONFIG_KEYS.put("scorePerKillStreak", intEntry(Config.SCORE_PER_KILL_STREAK));
+        CONFIG_KEYS.put("dailyMissionScore", intEntry(Config.DAILY_MISSION_SCORE));
         CONFIG_KEYS.put("killFeedDurationSeconds", intEntry(Config.KILL_FEED_DURATION_SECONDS));
         CONFIG_KEYS.put("ticketsPerSectorCapture", intEntry(Config.BT_TICKETS_PER_SECTOR_CAPTURE));
         CONFIG_KEYS.put("sectorRetreatSeconds", intEntry(Config.BT_SECTOR_RETREAT_SECONDS));
@@ -439,6 +443,11 @@ public final class ConquestCommand {
                                         .then(Commands.argument("value", StringArgumentType.greedyString())
                                                 .suggests(CONFIG_VALUES)
                                                 .executes(ConquestCommand::configSet)))))
+                .then(Commands.literal("career")
+                        .requires(src -> src.hasPermission(2))
+                        .then(Commands.literal("reset")
+                                .then(Commands.argument("player", GameProfileArgument.gameProfile())
+                                        .executes(ConquestCommand::careerReset))))
                 .then(Commands.literal("status")
                         .executes(ConquestCommand::status)));
     }
@@ -1582,6 +1591,17 @@ public final class ConquestCommand {
         }
         ctx.getSource().sendSuccess(() -> Component.translatable("conquest.config.set", key, value), true);
         return 1;
+    }
+
+    /** Takes profiles rather than entities so offline players can be reset too. */
+    private static int careerReset(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        Collection<GameProfile> profiles = GameProfileArgument.getGameProfiles(ctx, "player");
+        ConquestManager manager = ConquestManager.get(ctx.getSource().getServer());
+        for (GameProfile profile : profiles) {
+            manager.resetCareer(profile.getId());
+            ctx.getSource().sendSuccess(() -> Component.translatable("conquest.career.reset", profile.getName()), true);
+        }
+        return profiles.size();
     }
 
     private static int fail(CommandContext<CommandSourceStack> ctx, Component message) {

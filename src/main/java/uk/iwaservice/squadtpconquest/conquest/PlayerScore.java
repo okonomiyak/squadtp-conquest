@@ -14,4 +14,6 @@ public final class PlayerScore {
     public int losses;
     /** Score already spent on call-ins this round (round-scoped only; lifetime scores don't track this). */
     public int spent;
+    /** Score from kill streaks and daily missions. */
+    public int bonus;
 }

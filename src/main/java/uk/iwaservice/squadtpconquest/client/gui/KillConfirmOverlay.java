@@ -44,6 +44,7 @@ public class KillConfirmOverlay implements LayeredDraw.Layer {
             int rgb = switch (kind) {
                 case KILL, HEADSHOT -> 0xFF5555;
                 case DEFEND, ATTACK, CAPTURE -> 0xFFCC33;
+                case STREAK -> 0xFFAA00;
                 default -> 0xFFFFFF;
             };
             // Pops in oversized and white, settling to its normal size and color.
@@ -70,6 +71,7 @@ public class KillConfirmOverlay implements LayeredDraw.Layer {
             case ATTACK -> Component.translatable("conquest.hud.attack", n.name());
             case CAPTURE -> Component.translatable("conquest.hud.capture", n.name());
             case REVIVE -> Component.translatable("conquest.hud.revive", n.name());
+            case STREAK -> Component.translatable("conquest.career.streak", n.distance());
             default -> Component.translatable("conquest.hud.kill_confirm", n.name(), n.distance());
         };
         return Component.empty().append(line).append(n.amount() > 0 ? " +" + n.amount() : "")
