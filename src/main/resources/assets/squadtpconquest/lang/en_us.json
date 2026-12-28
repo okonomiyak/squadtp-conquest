@@ -208,6 +208,12 @@
   "conquest.hud.capture": "Captured %s",
   "conquest.hud.revive": "Revived %s",
   "conquest.hud.killed_by": "Killed by %s (%sm)",
+  "conquest.banner.point_taken": "Captured point %s",
+  "conquest.banner.point_lost": "Lost point %s",
+  "conquest.banner.sector_taken": "Sector %s captured!",
+  "conquest.banner.sector_lost": "Sector %s lost - fall back",
+  "conquest.banner.front_push": "Advance to the next sector",
+  "conquest.banner.front_hold": "Defend the next sector",
 
   "conquest.status.header": "=== Conquest Status ===",
   "conquest.status.mode": "Mode: %s",

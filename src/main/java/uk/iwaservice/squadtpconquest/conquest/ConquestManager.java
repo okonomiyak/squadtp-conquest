@@ -3362,8 +3362,8 @@ public class ConquestManager extends SavedData {
             CapturePoint.CaptureEvent event = point.advance(holder, rate);
             setDirty();
             if (event == CapturePoint.CaptureEvent.CAPTURED) {
-                broadcast(server, Component.translatable("conquest.msg.captured",
-                        holder.display(), point.getName()).withStyle(ChatFormatting.GOLD));
+                announceFront(server, holder, NoticePacket.Kind.POINT_TAKEN, NoticePacket.Kind.POINT_LOST, point.getName(),
+                        Component.translatable("conquest.msg.captured", holder.display(), point.getName()).withStyle(ChatFormatting.GOLD));
                 for (UUID uuid : occ.inZone()) {
                     if (teamOf(uuid) == holder) {
                         recordCapture(uuid);
@@ -3562,8 +3562,9 @@ public class ConquestManager extends SavedData {
         int ticketBonus = Config.BT_TICKETS_PER_SECTOR_CAPTURE.get();
         attackerTickets += ticketBonus;
         attackerTicketsMax += ticketBonus;
-        broadcast(server, Component.translatable("conquest.msg.sector_captured", activeSectorNumber, ticketBonus)
-                .withStyle(ChatFormatting.GOLD));
+        announceFront(server, attackerTeam, NoticePacket.Kind.SECTOR_TAKEN, NoticePacket.Kind.SECTOR_LOST,
+                String.valueOf(activeSectorNumber), Component.translatable("conquest.msg.sector_captured",
+                        activeSectorNumber, ticketBonus).withStyle(ChatFormatting.GOLD));
         retreatSecondsRemaining = Config.BT_SECTOR_RETREAT_SECONDS.get();
         setDirty();
         if (retreatSecondsRemaining <= 0) {
@@ -3654,8 +3655,23 @@ public class ConquestManager extends SavedData {
         sectorAreaGraceSecondsRemaining = Config.BT_SECTOR_AREA_TRANSITION_GRACE_SECONDS.get();
         retreatSecondsRemaining = 0;
         setDirty();
-        broadcast(server, Component.translatable("conquest.msg.sector_cleared", clearedNumber, sectorIndex(), sectorCount())
-                .withStyle(ChatFormatting.GOLD));
+        announceFront(server, attackerTeam, NoticePacket.Kind.FRONT_PUSH, NoticePacket.Kind.FRONT_HOLD, "",
+                Component.translatable("conquest.msg.sector_cleared", clearedNumber, sectorIndex(), sectorCount())
+                        .withStyle(ChatFormatting.GOLD));
+    }
+
+    /** Banner for both teams, from each side's point of view; everyone else (spectators, console) gets {@code chat}. */
+    private void announceFront(MinecraftServer server, Team winner, NoticePacket.Kind good, NoticePacket.Kind bad,
+                               String name, Component chat) {
+        server.sendSystemMessage(chat);
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            Team team = teamOf(player.getUUID());
+            if (team.isCombatant()) {
+                NetworkHandler.send(player, new NoticePacket(team == winner ? good : bad, name, 0, 0));
+            } else {
+                player.sendSystemMessage(chat);
+            }
+        }
     }
 
     private int countAliveAttackers(MinecraftServer server) {

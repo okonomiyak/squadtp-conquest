@@ -208,6 +208,12 @@
   "conquest.hud.capture": "拠点%sを占領",
   "conquest.hud.revive": "%sを蘇生",
   "conquest.hud.killed_by": "%sに倒された (%sm)",
+  "conquest.banner.point_taken": "拠点%sを占領した",
+  "conquest.banner.point_lost": "拠点%sを奪われた",
+  "conquest.banner.sector_taken": "セクター%sを占領!",
+  "conquest.banner.sector_lost": "セクター%sを失った 撤退せよ",
+  "conquest.banner.front_push": "次のセクターへ進め",
+  "conquest.banner.front_hold": "次のセクターを守れ",
 
   "conquest.status.header": "=== コンクエスト状況 ===",
   "conquest.status.mode": "モード: %s",

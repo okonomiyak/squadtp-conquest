@@ -11,12 +11,15 @@ import uk.iwaservice.squadtpconquest.network.NoticePacket;
 
 /**
  * Who downed/killed you, and the "about to be executed" warning: a pulsing red screen edge plus a countdown
- * (out of bounds, or inside an enemy area).
+ * (out of bounds, or inside an enemy area). Also the banner about points and sectors changing hands.
  */
 public class NoticeOverlay implements IGuiOverlay {
 
     public static final NoticeOverlay INSTANCE = new NoticeOverlay();
 
+    /** Right below {@link ConquestHudOverlay}'s point icons and their percentages. */
+    private static final int BANNER_Y = 64;
+    private static final int BANNER_FADE_MILLIS = 500;
     private static final int EDGE = 40;
     private static final int EDGE_STEP = 2;
 
@@ -32,6 +35,19 @@ public class NoticeOverlay implements IGuiOverlay {
             int y = mc.screen instanceof DeathScreen ? height / 4 + 124 : height / 2 - 76;
             drawScaled(graphics, mc, Component.translatable("conquest.hud.killed_by", killer.name(), killer.distance()),
                     width / 2, y, 1.3f, 0xFFFFAA55);
+        }
+
+        NoticePacket banner = ConquestClientData.getBanner();
+        // On very small screens the two would overlap; who killed you wins.
+        if (banner != null && (killer == null || mc.screen instanceof DeathScreen || height / 2 - 76 > BANNER_Y + 14)) {
+            boolean good = switch (banner.kind()) {
+                case POINT_TAKEN, SECTOR_TAKEN, FRONT_PUSH -> true;
+                default -> false;
+            };
+            // Never below 8: the font renderer draws near-zero alpha as opaque.
+            int alpha = (int) Math.max(8, Math.min(255, 255 * ConquestClientData.getBannerMillisLeft() / BANNER_FADE_MILLIS));
+            drawScaled(graphics, mc, Component.translatable("conquest.banner." + banner.kind().name().toLowerCase(java.util.Locale.ROOT),
+                    banner.name()), width / 2, BANNER_Y, 1.5f, alpha << 24 | (good ? 0x66AAFF : 0xFF5555));
         }
 
         NoticePacket danger = ConquestClientData.getDanger();
