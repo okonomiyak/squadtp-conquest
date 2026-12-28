@@ -18,7 +18,8 @@ import java.util.List;
  */
 public record ConquestZonesPacket(List<Box> boxes, List<Ring> rings) {
 
-    public record Box(ResourceLocation dimension, BlockPos min, BlockPos max, int rgb) {}
+    /** {@code wall}: drawn as a translucent wall (Breakthrough combat areas) instead of a particle outline. */
+    public record Box(ResourceLocation dimension, BlockPos min, BlockPos max, int rgb, boolean wall) {}
 
     public record Ring(ResourceLocation dimension, BlockPos pos, int radius, int rgb) {}
 
@@ -29,6 +30,7 @@ public record ConquestZonesPacket(List<Box> boxes, List<Ring> rings) {
             buf.writeBlockPos(b.min());
             buf.writeBlockPos(b.max());
             buf.writeInt(b.rgb());
+            buf.writeBoolean(b.wall());
         }
         buf.writeVarInt(msg.rings.size());
         for (Ring r : msg.rings) {
@@ -43,7 +45,7 @@ public record ConquestZonesPacket(List<Box> boxes, List<Ring> rings) {
         int boxCount = buf.readVarInt();
         List<Box> boxes = new ArrayList<>(boxCount);
         for (int i = 0; i < boxCount; i++) {
-            boxes.add(new Box(buf.readResourceLocation(), buf.readBlockPos(), buf.readBlockPos(), buf.readInt()));
+            boxes.add(new Box(buf.readResourceLocation(), buf.readBlockPos(), buf.readBlockPos(), buf.readInt(), buf.readBoolean()));
         }
         int ringCount = buf.readVarInt();
         List<Ring> rings = new ArrayList<>(ringCount);

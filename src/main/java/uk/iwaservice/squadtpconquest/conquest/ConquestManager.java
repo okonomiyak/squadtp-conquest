@@ -133,6 +133,8 @@ public class ConquestManager extends SavedData {
     private static final int SPAWN_ZONE_RGB = 0xFAD933;
     /** Purple: terrain preservation area outline (team/range/spawn colors are blue/red/green/cyan/yellow/gray). */
     private static final int TERRAIN_ZONE_RGB = 0xB05FE0;
+    /** Wall around the area Breakthrough combatants must stay in. */
+    private static final int COMBAT_AREA_RGB = 0xFF6A2B;
 
     /** What the scoreboard screen shows apart from the (client-extrapolated) round timer. */
     private record ScoreboardKey(RoundState state, List<ConquestScoreboardPacket.Entry> entries) {}
@@ -3867,13 +3869,20 @@ public class ConquestManager extends SavedData {
         for (SpawnZone zone : getSpawnZones()) {
             addBox(boxes, zone.getDim(), zone.getMin(), zone.getMax(), SPAWN_ZONE_RGB);
         }
+        boolean breakthrough = mode == GameMode.BREAKTHROUGH;
         Sector activeSector = currentSector();
         if (activeSector != null && activeSector.getCombatAreaDim() != null
                 && activeSector.getCombatAreaMin() != null && activeSector.getCombatAreaMax() != null) {
             addBox(boxes, activeSector.getCombatAreaDim(), activeSector.getCombatAreaMin(), activeSector.getCombatAreaMax(),
-                    Team.NEUTRAL.zoneRgb());
+                    breakthrough ? COMBAT_AREA_RGB : Team.NEUTRAL.zoneRgb(), breakthrough);
         } else {
-            addBox(boxes, getBoundaryDim(), getBoundaryMin(), getBoundaryMax(), Team.NEUTRAL.zoneRgb());
+            addBox(boxes, getBoundaryDim(), getBoundaryMin(), getBoundaryMax(),
+                    breakthrough ? COMBAT_AREA_RGB : Team.NEUTRAL.zoneRgb(), breakthrough);
+        }
+        Sector next = isRetreating() ? retreatTarget() : null;
+        if (next != null) {
+            // Where the defenders fall back to, and where the attackers can't go yet.
+            addBox(boxes, next.getCombatAreaDim(), next.getCombatAreaMin(), next.getCombatAreaMax(), defenderTeam().zoneRgb(), true);
         }
         addBox(boxes, getTerrainDim(), getTerrainMin(), getTerrainMax(), TERRAIN_ZONE_RGB);
         for (Team team : new Team[]{Team.A, Team.B}) {
@@ -3889,8 +3898,13 @@ public class ConquestManager extends SavedData {
 
     private static void addBox(List<ConquestZonesPacket.Box> boxes, @Nullable ResourceKey<Level> dim,
                                @Nullable BlockPos min, @Nullable BlockPos max, int rgb) {
+        addBox(boxes, dim, min, max, rgb, false);
+    }
+
+    private static void addBox(List<ConquestZonesPacket.Box> boxes, @Nullable ResourceKey<Level> dim,
+                               @Nullable BlockPos min, @Nullable BlockPos max, int rgb, boolean wall) {
         if (dim != null && min != null && max != null) {
-            boxes.add(new ConquestZonesPacket.Box(dim.location(), min, max, rgb));
+            boxes.add(new ConquestZonesPacket.Box(dim.location(), min, max, rgb, wall));
         }
     }
 
