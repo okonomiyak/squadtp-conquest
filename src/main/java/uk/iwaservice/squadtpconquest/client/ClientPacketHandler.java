@@ -8,6 +8,7 @@ import net.minecraft.sounds.SoundEvents;
 import uk.iwaservice.squadtpconquest.SquadTpConquest;
 import uk.iwaservice.squadtpconquest.client.gui.ConquestScreen;
 import uk.iwaservice.squadtpconquest.compat.MapCompat;
+import uk.iwaservice.squadtpconquest.network.AdminInfoPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestScoreboardPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestSyncPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestZonesPacket;
@@ -47,6 +48,14 @@ public final class ClientPacketHandler {
 
     public static void handleScoreboard(ConquestScoreboardPacket msg) {
         ConquestClientData.applyScoreboard(msg.roundElapsedSeconds(), msg.entries());
+    }
+
+    public static void handleAdminInfo(AdminInfoPacket msg) {
+        ConquestClientData.setAdminInfo(msg);
+        Minecraft mc = Minecraft.getInstance();
+        if (msg.openAreaMenu() && mc.player != null && mc.screen == null) {
+            mc.setScreen(ConquestScreen.areas());
+        }
     }
 
     public static void handleZones(ConquestZonesPacket msg) {

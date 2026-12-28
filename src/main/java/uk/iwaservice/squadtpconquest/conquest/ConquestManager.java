@@ -30,6 +30,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -41,6 +42,7 @@ import uk.iwaservice.squadtp.squad.SquadManager;
 import uk.iwaservice.squadtp.squad.TeleportHelper;
 import uk.iwaservice.squadtpconquest.Config;
 import uk.iwaservice.squadtpconquest.compat.ClassLoadoutCompat;
+import uk.iwaservice.squadtpconquest.network.AdminInfoPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestScoreboardPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestSyncPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestZonesPacket;
@@ -143,6 +145,7 @@ public class ConquestManager extends SavedData {
     private final Map<UUID, ConquestSyncPacket> lastSync = new HashMap<>();
     private final Map<UUID, ScoreboardKey> lastScoreboard = new HashMap<>();
     private final Map<UUID, ConquestZonesPacket> lastZones = new HashMap<>();
+    private final Map<UUID, AdminInfoPacket> lastAdminInfo = new HashMap<>();
 
     private RoundState state = RoundState.WAITING;
     /** Seconds since /conquest start, ticked only while IN_PROGRESS. */
@@ -2543,7 +2546,53 @@ public class ConquestManager extends SavedData {
 
     /** Outcome of a /conquest start attempt, used to pick the right failure message. */
     public enum StartResult { OK, ALREADY_RUNNING, RESULT_PENDING, NO_POINT, NO_SECTOR, TEAM_A_EMPTY, TEAM_B_EMPTY,
-        NO_BOUNDARY, NOT_ENOUGH_SQUADS, KOTH_NEEDS_POINTS }
+        NO_BOUNDARY, NOT_ENOUGH_SQUADS, KOTH_NEEDS_POINTS;
+
+        public Component message() {
+            return switch (this) {
+                case OK -> Component.empty();
+                case ALREADY_RUNNING -> Component.translatable("conquest.msg.already_active");
+                case RESULT_PENDING -> Component.translatable("conquest.msg.result_pending");
+                case NO_POINT -> Component.translatable("conquest.msg.no_point");
+                case NO_SECTOR -> Component.translatable("conquest.msg.no_sector");
+                case TEAM_A_EMPTY -> Component.translatable("conquest.msg.team_empty", Team.A.display());
+                case TEAM_B_EMPTY -> Component.translatable("conquest.msg.team_empty", Team.B.display());
+                case NO_BOUNDARY -> Component.translatable("conquest.msg.no_boundary");
+                case NOT_ENOUGH_SQUADS -> Component.translatable("conquest.msg.not_enough_squads");
+                case KOTH_NEEDS_POINTS -> Component.translatable("conquest.msg.koth_needs_points");
+            };
+        }
+    }
+
+    /** Every setup problem that currently keeps a round from starting, in the order {@link #start} reports them. */
+    private List<StartResult> startProblems(MinecraftServer server) {
+        List<StartResult> problems = new ArrayList<>();
+        if (mode == GameMode.CONQUEST && points.isEmpty()) {
+            problems.add(StartResult.NO_POINT);
+        }
+        if (mode == GameMode.BREAKTHROUGH && firstNormalSector() == null) {
+            problems.add(StartResult.NO_SECTOR);
+        }
+        if (mode == GameMode.KOTH && points.size() < 2) {
+            problems.add(StartResult.KOTH_NEEDS_POINTS);
+        }
+        if (mode == GameMode.SQUAD_DM) {
+            // Random spawns need an area to roll in; there are no per-team spawns or zones to fall back on.
+            if (boundaryDim == null || getBoundaryMin() == null || getBoundaryMax() == null) {
+                problems.add(StartResult.NO_BOUNDARY);
+            } else if (planSdmSquads(server).size() < 2) {
+                problems.add(StartResult.NOT_ENOUGH_SQUADS);
+            }
+        } else {
+            if (onlineCount(server, Team.A) == 0) {
+                problems.add(StartResult.TEAM_A_EMPTY);
+            }
+            if (onlineCount(server, Team.B) == 0) {
+                problems.add(StartResult.TEAM_B_EMPTY);
+            }
+        }
+        return problems;
+    }
 
     /**
      * Validates, resets all points/tickets, teleports teams, then either goes
@@ -2557,32 +2606,14 @@ public class ConquestManager extends SavedData {
         if (state == RoundState.ENDED) {
             return StartResult.RESULT_PENDING;
         }
-        if (mode == GameMode.CONQUEST && points.isEmpty()) {
-            return StartResult.NO_POINT;
-        }
-        if (mode == GameMode.BREAKTHROUGH && firstNormalSector() == null) {
-            return StartResult.NO_SECTOR;
-        }
-        if (mode == GameMode.KOTH && points.size() < 2) {
-            return StartResult.KOTH_NEEDS_POINTS;
+        List<StartResult> problems = startProblems(server);
+        if (!problems.isEmpty()) {
+            return problems.get(0);
         }
         List<SdmGroup> sdmGroups = null;
         if (mode == GameMode.SQUAD_DM) {
-            // Random spawns need an area to roll in; there are no per-team spawns or zones to fall back on.
-            if (boundaryDim == null || getBoundaryMin() == null || getBoundaryMax() == null) {
-                return StartResult.NO_BOUNDARY;
-            }
             sdmGroups = planSdmSquads(server);
-            if (sdmGroups.size() < 2) {
-                return StartResult.NOT_ENOUGH_SQUADS;
-            }
         } else {
-            if (onlineCount(server, Team.A) == 0) {
-                return StartResult.TEAM_A_EMPTY;
-            }
-            if (onlineCount(server, Team.B) == 0) {
-                return StartResult.TEAM_B_EMPTY;
-            }
             // Leftovers from a Squad Deathmatch round must not fight as a stray third side here.
             for (ServerPlayer player : server.getPlayerList().getPlayers()) {
                 if (teamOf(player.getUUID()) == Team.SQUAD) {
@@ -3094,9 +3125,14 @@ public class ConquestManager extends SavedData {
      * sector's spawn; else the global spawnA/B.
      */
     RoleSpawn resolveRoleSpawn(Team team) {
+        return roleSpawnAt(team, mode != GameMode.BREAKTHROUGH ? null
+                : isRetreating() && team != attackerTeam ? retreatTarget() : currentSector());
+    }
+
+    /** {@link #resolveRoleSpawn} as it would be with {@code active} as the front sector. */
+    private RoleSpawn roleSpawnAt(Team team, @Nullable Sector active) {
         if (mode == GameMode.BREAKTHROUGH) {
-            for (Sector sector : new Sector[]{
-                    isRetreating() && team != attackerTeam ? retreatTarget() : currentSector(), ownBaseSector(team)}) {
+            for (Sector sector : new Sector[]{active, ownBaseSector(team)}) {
                 if (sector == null) {
                     continue;
                 }
@@ -3831,6 +3867,7 @@ public class ConquestManager extends SavedData {
             if (!zones.equals(lastZones.put(id, zones))) {
                 NetworkHandler.send(player, zones);
             }
+            syncAdminInfo(player);
         }
     }
 
@@ -3863,6 +3900,126 @@ public class ConquestManager extends SavedData {
         lastSync.remove(player);
         lastScoreboard.remove(player);
         lastZones.remove(player);
+        lastAdminInfo.remove(player);
+    }
+
+    // --- admin screens ---
+
+    /** Everything the admin screens show; the readiness checks only while a round can be started. */
+    public AdminInfoPacket buildAdminInfo(ServerPlayer viewer, boolean openAreaMenu) {
+        MinecraftServer server = viewer.server;
+        BlockPos[] corners = ZoneSelection.corners(viewer);
+        List<String> areasSet = new ArrayList<>();
+        if (getZoneMin(Team.A) != null) {
+            areasSet.add("zone_a");
+        }
+        if (getZoneMin(Team.B) != null) {
+            areasSet.add("zone_b");
+        }
+        if (getBoundaryMin() != null) {
+            areasSet.add("boundary");
+        }
+        if (hasTerrainArea()) {
+            areasSet.add("terrain");
+        }
+        if (getRangeMin() != null) {
+            areasSet.add("range");
+        }
+        int zone = 1;
+        while (protectZones.containsKey("zone" + zone) || spawnZones.containsKey("zone" + zone)) {
+            zone++;
+        }
+        List<AdminInfoPacket.SectorInfo> sectorInfos = sectors.values().stream()
+                .map(s -> new AdminInfoPacket.SectorInfo(s.getNumber(), s.getRole(), s.getCombatAreaMin() != null))
+                .toList();
+        // Unassigned players first, then by team.
+        List<AdminInfoPacket.PlayerInfo> players = server.getPlayerList().getPlayers().stream()
+                .map(p -> new AdminInfoPacket.PlayerInfo(p.getGameProfile().getName(), teamOf(p.getUUID())))
+                .sorted(Comparator.comparing((AdminInfoPacket.PlayerInfo p) -> p.team() != Team.NEUTRAL)
+                        .thenComparing(AdminInfoPacket.PlayerInfo::team)
+                        .thenComparing(AdminInfoPacket.PlayerInfo::name, String.CASE_INSENSITIVE_ORDER))
+                .toList();
+        return new AdminInfoPacket(openAreaMenu, corners[0], corners[1], areasSet, "zone" + zone,
+                List.copyOf(getPresetNames()), sectorInfos, players,
+                state == RoundState.WAITING ? readinessChecks(server) : List.of());
+    }
+
+    /** Start blockers first, then warnings about setups that start but probably don't play as intended. */
+    private List<AdminInfoPacket.Check> readinessChecks(MinecraftServer server) {
+        List<AdminInfoPacket.Check> checks = new ArrayList<>();
+        for (StartResult problem : startProblems(server)) {
+            checks.add(new AdminInfoPacket.Check(true, problem.message()));
+        }
+        if (mode == GameMode.BREAKTHROUGH) {
+            for (Sector sector : sectors.values()) {
+                int number = sector.getNumber();
+                BlockPos min = sector.getCombatAreaMin();
+                BlockPos max = sector.getCombatAreaMax();
+                if (sector.getRole() != Sector.Role.NORMAL) {
+                    if (min == null || max == null) {
+                        checks.add(warning("conquest.check.base_no_area", number));
+                    }
+                    continue;
+                }
+                if (sector.getPointNames().isEmpty()) {
+                    checks.add(warning("conquest.check.sector_no_point", number));
+                }
+                for (Team team : new Team[]{attackerTeam, defenderTeam()}) {
+                    if (!roleSpawnAt(team, sector).isSet()) {
+                        checks.add(warning("conquest.check.sector_no_spawn", number, team.display()));
+                    }
+                }
+                if (min == null || max == null) {
+                    if (boundaryDim == null || getBoundaryMin() == null) {
+                        checks.add(warning("conquest.check.sector_no_area", number));
+                    }
+                    continue;
+                }
+                BoundingBox area = BoundingBox.fromCorners(min, max);
+                for (String name : sector.getPointNames()) {
+                    CapturePoint point = points.get(name);
+                    if (point != null && (!point.getDimension().equals(sector.getCombatAreaDim()) || !area.isInside(point.getPos()))) {
+                        checks.add(warning("conquest.check.point_outside_area", name, number));
+                    }
+                }
+            }
+        } else if (mode != GameMode.SQUAD_DM) {
+            for (Team team : new Team[]{Team.A, Team.B}) {
+                if (!resolveRoleSpawn(team).isSet()) {
+                    checks.add(warning("conquest.check.no_spawn", team.display()));
+                }
+            }
+        }
+        int unassigned = onlineCount(server, Team.NEUTRAL);
+        if (unassigned > 0) {
+            checks.add(warning("conquest.check.unassigned", unassigned));
+        }
+        return checks;
+    }
+
+    private static AdminInfoPacket.Check warning(String key, Object... args) {
+        return new AdminInfoPacket.Check(false, Component.translatable(key, args));
+    }
+
+    /** Sends an OP their admin info if it differs from what they were last sent. */
+    public void syncAdminInfo(ServerPlayer player) {
+        if (!player.hasPermissions(2)) {
+            return;
+        }
+        AdminInfoPacket info = buildAdminInfo(player, false);
+        if (!info.equals(lastAdminInfo.put(player.getUUID(), info))) {
+            NetworkHandler.send(player, info);
+        }
+    }
+
+    /** Opens the area screen on an OP's client with fresh admin info. */
+    public void openAreaMenu(ServerPlayer player) {
+        if (!player.hasPermissions(2)) {
+            player.displayClientMessage(Component.translatable("conquest.msg.wand_op_only").withStyle(ChatFormatting.RED), true);
+            return;
+        }
+        lastAdminInfo.put(player.getUUID(), buildAdminInfo(player, false));
+        NetworkHandler.send(player, buildAdminInfo(player, true));
     }
 
     /** Every zone outline other than capture point rings, for clients to trace with particles. */

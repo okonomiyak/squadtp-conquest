@@ -1430,18 +1430,7 @@ public final class ConquestCommand {
         MinecraftServer server = ctx.getSource().getServer();
         ConquestManager manager = ConquestManager.get(server);
         ConquestManager.StartResult result = manager.start(server);
-        return switch (result) {
-            case OK -> 1;
-            case ALREADY_RUNNING -> fail(ctx, Component.translatable("conquest.msg.already_active"));
-            case RESULT_PENDING -> fail(ctx, Component.translatable("conquest.msg.result_pending"));
-            case NO_POINT -> fail(ctx, Component.translatable("conquest.msg.no_point"));
-            case NO_SECTOR -> fail(ctx, Component.translatable("conquest.msg.no_sector"));
-            case TEAM_A_EMPTY -> fail(ctx, Component.translatable("conquest.msg.team_empty", Team.A.display()));
-            case TEAM_B_EMPTY -> fail(ctx, Component.translatable("conquest.msg.team_empty", Team.B.display()));
-            case NO_BOUNDARY -> fail(ctx, Component.translatable("conquest.msg.no_boundary"));
-            case NOT_ENOUGH_SQUADS -> fail(ctx, Component.translatable("conquest.msg.not_enough_squads"));
-            case KOTH_NEEDS_POINTS -> fail(ctx, Component.translatable("conquest.msg.koth_needs_points"));
-        };
+        return result == ConquestManager.StartResult.OK ? 1 : fail(ctx, result.message());
     }
 
     private static int stop(CommandContext<CommandSourceStack> ctx) {
