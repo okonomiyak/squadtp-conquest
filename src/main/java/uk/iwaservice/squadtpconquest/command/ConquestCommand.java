@@ -327,6 +327,17 @@ public final class ConquestCommand {
                         .then(Commands.literal("remove").executes(ConquestCommand::removeTerrain))
                         .then(Commands.literal("list").executes(ConquestCommand::terrainList))
                         .then(Commands.literal("restore").executes(ConquestCommand::boundaryRestore)))
+                .then(Commands.literal("vehiclearea")
+                        .requires(src -> src.hasPermission(2))
+                        .then(Commands.literal("set")
+                                .executes(ConquestCommand::setVehicleAreaFromWand)
+                                .then(Commands.argument("pos1", BlockPosArgument.blockPos())
+                                        .then(Commands.argument("pos2", BlockPosArgument.blockPos())
+                                                .executes(ConquestCommand::setVehicleArea))))
+                        .then(Commands.literal("corner1").executes(ctx -> setVehicleAreaCorner(ctx, true)))
+                        .then(Commands.literal("corner2").executes(ctx -> setVehicleAreaCorner(ctx, false)))
+                        .then(Commands.literal("remove").executes(ConquestCommand::removeVehicleArea))
+                        .then(Commands.literal("list").executes(ConquestCommand::vehicleAreaList)))
                 .then(Commands.literal("range")
                         .requires(src -> src.hasPermission(2))
                         .then(Commands.literal("set")
@@ -1139,6 +1150,63 @@ public final class ConquestCommand {
         String dim = manager.terrain().getTerrainDim().location().toString();
         ctx.getSource().sendSuccess(() ->
                 Component.translatable("conquest.status.terrain", dim,
+                        min.toShortString(), max.toShortString()), false);
+        return 1;
+    }
+
+    private static int setVehicleArea(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        BlockPos pos1 = BlockPosArgument.getBlockPos(ctx, "pos1");
+        BlockPos pos2 = BlockPosArgument.getBlockPos(ctx, "pos2");
+        ConquestManager.get(ctx.getSource().getServer())
+                .vehicleArea().set(ctx.getSource().getLevel(), pos1, pos2);
+        ctx.getSource().sendSuccess(() ->
+                Component.translatable("conquest.msg.vehiclearea_set",
+                        pos1.toShortString(), pos2.toShortString()), true);
+        return 1;
+    }
+
+    /** {@code /conquest vehiclearea set} with no coordinates: uses the sender's zone wand selection instead. */
+    private static int setVehicleAreaFromWand(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        ServerPlayer player = ctx.getSource().getPlayerOrException();
+        BlockPos[] selection = ZoneSelection.get(player);
+        if (selection == null) {
+            return fail(ctx, Component.translatable("conquest.msg.wand_no_selection"));
+        }
+        ConquestManager.get(ctx.getSource().getServer())
+                .vehicleArea().set(player.serverLevel(), selection[0], selection[1]);
+        ctx.getSource().sendSuccess(() ->
+                Component.translatable("conquest.msg.vehiclearea_set",
+                        selection[0].toShortString(), selection[1].toShortString()), true);
+        return 1;
+    }
+
+    private static int setVehicleAreaCorner(CommandContext<CommandSourceStack> ctx, boolean corner1) throws CommandSyntaxException {
+        ServerPlayer player = ctx.getSource().getPlayerOrException();
+        ConquestManager.get(ctx.getSource().getServer())
+                .vehicleArea().setCorner(player.serverLevel(), corner1, player.blockPosition());
+        ctx.getSource().sendSuccess(() -> Component.translatable(
+                corner1 ? "conquest.msg.vehiclearea_corner1_set" : "conquest.msg.vehiclearea_corner2_set"), true);
+        return 1;
+    }
+
+    private static int removeVehicleArea(CommandContext<CommandSourceStack> ctx) {
+        if (!ConquestManager.get(ctx.getSource().getServer()).vehicleArea().remove()) {
+            return fail(ctx, Component.translatable("conquest.msg.no_vehiclearea"));
+        }
+        ctx.getSource().sendSuccess(() -> Component.translatable("conquest.msg.vehiclearea_removed"), true);
+        return 1;
+    }
+
+    private static int vehicleAreaList(CommandContext<CommandSourceStack> ctx) {
+        ConquestManager manager = ConquestManager.get(ctx.getSource().getServer());
+        BlockPos min = manager.vehicleArea().getMin();
+        BlockPos max = manager.vehicleArea().getMax();
+        if (min == null || max == null) {
+            return fail(ctx, Component.translatable("conquest.msg.no_vehiclearea"));
+        }
+        String dim = manager.vehicleArea().getDim().location().toString();
+        ctx.getSource().sendSuccess(() ->
+                Component.translatable("conquest.status.vehiclearea", dim,
                         min.toShortString(), max.toShortString()), false);
         return 1;
     }

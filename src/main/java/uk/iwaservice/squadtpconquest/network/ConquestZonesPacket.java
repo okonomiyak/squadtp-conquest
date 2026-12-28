@@ -18,8 +18,9 @@ import java.util.List;
  */
 public record ConquestZonesPacket(List<Box> boxes, List<Ring> rings) {
 
-    /** {@code wall}: drawn as a translucent wall (Breakthrough combat areas) instead of a particle outline. */
-    public record Box(ResourceLocation dimension, BlockPos min, BlockPos max, int rgb, boolean wall) {}
+    /** {@code wall}: drawn as a translucent wall (combat areas and the battlefield boundary) instead of a particle outline.
+     *  {@code vehicle}: the vehicle area, only drawn for players in a vehicle. */
+    public record Box(ResourceLocation dimension, BlockPos min, BlockPos max, int rgb, boolean wall, boolean vehicle) {}
 
     public record Ring(ResourceLocation dimension, BlockPos pos, int radius, int rgb) {}
 
@@ -31,6 +32,7 @@ public record ConquestZonesPacket(List<Box> boxes, List<Ring> rings) {
             buf.writeBlockPos(b.max());
             buf.writeInt(b.rgb());
             buf.writeBoolean(b.wall());
+            buf.writeBoolean(b.vehicle());
         }
         buf.writeVarInt(msg.rings.size());
         for (Ring r : msg.rings) {
@@ -45,7 +47,7 @@ public record ConquestZonesPacket(List<Box> boxes, List<Ring> rings) {
         int boxCount = buf.readVarInt();
         List<Box> boxes = new ArrayList<>(boxCount);
         for (int i = 0; i < boxCount; i++) {
-            boxes.add(new Box(buf.readResourceLocation(), buf.readBlockPos(), buf.readBlockPos(), buf.readInt(), buf.readBoolean()));
+            boxes.add(new Box(buf.readResourceLocation(), buf.readBlockPos(), buf.readBlockPos(), buf.readInt(), buf.readBoolean(), buf.readBoolean()));
         }
         int ringCount = buf.readVarInt();
         List<Ring> rings = new ArrayList<>(ringCount);
