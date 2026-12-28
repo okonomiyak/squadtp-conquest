@@ -99,6 +99,8 @@ repositories {
 def devMap = findProperty('devMap') ?: 'jm'
 // -PdevSw adds SuperbWarfare (+ its runtime deps) to runClient/runServer to test the allied device labels.
 def devSw = project.hasProperty('devSw')
+// -PdevTacz adds TACZ to runClient/runServer to test the headshot detection.
+def devTacz = project.hasProperty('devTacz')
 
 dependencies {
     annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
@@ -142,6 +144,9 @@ dependencies {
 
     // TACZ API (compat/tacz, headshot detection): compile-time only soft dependency, same file as squadtp's.
     modCompileOnly 'curse.maven:timeless-and-classics-zero-1028108:8141310'
+    if (devTacz) {
+        modRuntimeOnly 'curse.maven:timeless-and-classics-zero-1028108:8141310'
+    }
 
     // classloadout: compile-time only soft dependency, never shipped or required (see
     // compat/classloadout). No separate thin "API" jar exists (unlike JourneyMap), so this is
