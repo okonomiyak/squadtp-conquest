@@ -14,17 +14,21 @@ import uk.iwaservice.squadtpconquest.client.ClientPacketHandler;
  * nearest block. {@code durationTicks} mirrors {@link SpotPacket}/{@link PinPacket}: the server
  * owns {@code killFeedDurationSeconds}, the client just counts the given tick count down locally.
  */
-public record KillFeedPacket(String attackerName, String victimName, int distanceMeters, int durationTicks) {
+public record KillFeedPacket(String attackerName, String victimName, int distanceMeters, int durationTicks,
+                             int attackerLevel, int victimLevel) {
 
     public static void encode(KillFeedPacket msg, FriendlyByteBuf buf) {
         buf.writeUtf(msg.attackerName);
         buf.writeUtf(msg.victimName);
         buf.writeVarInt(msg.distanceMeters);
         buf.writeVarInt(msg.durationTicks);
+        buf.writeVarInt(msg.attackerLevel);
+        buf.writeVarInt(msg.victimLevel);
     }
 
     public static KillFeedPacket decode(FriendlyByteBuf buf) {
-        return new KillFeedPacket(buf.readUtf(), buf.readUtf(), buf.readVarInt(), buf.readVarInt());
+        return new KillFeedPacket(buf.readUtf(), buf.readUtf(), buf.readVarInt(), buf.readVarInt(),
+                buf.readVarInt(), buf.readVarInt());
     }
 
     public static void handle(KillFeedPacket msg, java.util.function.Supplier<NetworkEvent.Context> ctx) {

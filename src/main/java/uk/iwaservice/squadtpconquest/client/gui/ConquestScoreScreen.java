@@ -8,7 +8,10 @@ import net.minecraft.network.chat.MutableComponent;
 import uk.iwaservice.squadtp.client.SquadClientData;
 import uk.iwaservice.squadtpconquest.client.ConquestClientData;
 import uk.iwaservice.squadtpconquest.conquest.GameMode;
+import uk.iwaservice.squadtpconquest.conquest.Medal;
+import uk.iwaservice.squadtpconquest.conquest.Rank;
 import uk.iwaservice.squadtpconquest.conquest.Team;
+import uk.iwaservice.squadtpconquest.network.CareerPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestScoreboardPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestSyncPacket;
 
@@ -45,13 +48,18 @@ public class ConquestScoreScreen extends Screen {
     private static final int ICON_CONTESTED = 0xFFFFDD33;
 
     private static final int MAX_ROWS = 20;
-    private static final int PAGE_COUNT = 2;
+    private static final int PAGE_COUNT = 3;
+    /** Unscaled height of the career page's content, and how far it may be enlarged. */
+    private static final int CAREER_HEIGHT = 166;
+    private static final double CAREER_MAX_SCALE = 1.5;
+    /** Bronze, silver, gold; index 0 is no tier yet. */
+    private static final int[] TIER_COLORS = {0xB0B0B0, 0xCD7F32, 0xD8E0E8, 0xFFCC33};
 
     private int panelWidth;
     private int panelLeft;
     private int panelTop;
     private int panelHeight;
-    /** 0 = this round's stats, 1 = cumulative (lifetime) stats. Toggled by the header button. */
+    /** 0 = this round's stats, 1 = cumulative (lifetime) stats, 2 = your career. Cycled by the header button. */
     private int page;
     /** Squad Deathmatch list: index of the first visible row, moved by the mouse wheel. */
     private int sdmScroll;
@@ -115,6 +123,20 @@ public class ConquestScoreScreen extends Screen {
 
         int cursor = t + 32;
         boolean sdm = ConquestClientData.getMode() == GameMode.SQUAD_DM;
+        if (page == 2) {
+            // The career page needs the whole panel: no ticket bar, point icons or spectator line.
+            // Enlarged into the free space, in steps of whole screen pixels so the font stays crisp.
+            double gui = this.minecraft.getWindow().getGuiScale();
+            double fit = Math.min(CAREER_MAX_SCALE, (panelHeight - 30 - PAD) / (double) CAREER_HEIGHT);
+            float scale = (float) Math.max(1, Math.floor(fit * gui) / gui);
+            graphics.pose().pushPose();
+            graphics.pose().translate(l, t + 30, 0);
+            graphics.pose().scale(scale, scale, 1f);
+            renderCareer(graphics, 0, (int) (panelWidth / scale), 0);
+            graphics.pose().popPose();
+            super.render(graphics, mouseX, mouseY, partialTick);
+            return;
+        }
         if (sdm) {
             cursor = renderSdmSummary(graphics, l, cursor);
             cursor += 6;
@@ -169,6 +191,86 @@ public class ConquestScoreScreen extends Screen {
         }
 
         super.render(graphics, mouseX, mouseY, partialTick);
+    }
+
+    private void renderCareer(GuiGraphics graphics, int left, int right, int y) {
+        CareerPacket career = ConquestClientData.getCareer();
+        if (career == null) {
+            graphics.drawString(this.font, Component.translatable("conquest.career.loading"), left + PAD, y, COLOR_TEXT_FAINT);
+            return;
+        }
+        int x = left + PAD;
+        int width = right - left - 2 * PAD;
+
+        int level = Rank.levelOf(career.lifetimeScore());
+        Component title = KillFeedOverlay.levelTag(level).append(Component.translatable(Rank.titleKey(level)));
+        graphics.drawString(this.font, title, x, y, COLOR_TEXT);
+        boolean max = Rank.levelOf(Integer.MAX_VALUE) == level;
+        String score = max ? String.valueOf(career.lifetimeScore()) : career.lifetimeScore() + "/" + Rank.scoreFor(level + 1);
+        int barX = x + this.font.width(title) + 8;
+        int barWidth = x + width - this.font.width(score) - 6 - barX;
+        float progress = max ? 1f : (career.lifetimeScore() - Rank.scoreFor(level))
+                / (float) (Rank.scoreFor(level + 1) - Rank.scoreFor(level));
+        drawBar(graphics, barX, y + 2, barWidth, 4, progress, 0xFF000000 | Rank.color(level));
+        graphics.drawString(this.font, score, x + width - this.font.width(score), y, COLOR_TEXT_DIM);
+        y += 14;
+
+        graphics.drawString(this.font, Component.translatable("conquest.career.missions").withStyle(ChatFormatting.GRAY), x, y, COLOR_TEXT);
+        y += 11;
+        for (CareerPacket.Mission m : career.missions()) {
+            boolean done = m.progress() >= m.target();
+            graphics.drawString(this.font, Component.translatable(m.stat().missionKey(), m.target()), x, y,
+                    done ? COLOR_TEXT_FAINT : COLOR_TEXT);
+            drawBar(graphics, x + width / 2, y + 2, width / 4, 4, m.progress() / (float) m.target(), 0xFF55CC55);
+            String count = done ? "✔" : m.progress() + "/" + m.target();
+            graphics.drawString(this.font, count, x + width * 3 / 4 + 6, y, done ? 0x55FF55 : COLOR_TEXT_DIM);
+            String reward = "+" + career.missionScore();
+            graphics.drawString(this.font, reward, x + width - this.font.width(reward), y, 0xFFCC33);
+            y += 10;
+        }
+        y += 3;
+
+        graphics.drawString(this.font, Component.translatable("conquest.career.medals").withStyle(ChatFormatting.GRAY), x, y, COLOR_TEXT);
+        y += 11;
+        int colWidth = (width - PAD) / 2;
+        int lifetimeY = y;
+        int roundY = y;
+        for (Medal medal : Medal.values()) {
+            int count = career.medals().get(medal.ordinal());
+            if (medal.isLifetime()) {
+                int tier = medal.tier(count);
+                MutableComponent name = Component.translatable(medal.key());
+                if (tier > 0) {
+                    name.append(" ").append(Component.translatable("conquest.career.tier." + tier));
+                }
+                graphics.drawString(this.font, name, x, lifetimeY, TIER_COLORS[tier]);
+                String next = count + "/" + medal.target(tier);
+                graphics.drawString(this.font, next, x + colWidth - this.font.width(next), lifetimeY, COLOR_TEXT_DIM);
+                drawBar(graphics, x, lifetimeY + 10, colWidth, 2, count / (float) medal.target(tier),
+                        0xFF000000 | TIER_COLORS[Math.min(tier + 1, 3)]);
+                lifetimeY += 15;
+            } else {
+                int roundX = x + colWidth + PAD;
+                graphics.drawString(this.font, Component.translatable(medal.key()).append(" ×" + count), roundX, roundY,
+                        count > 0 ? 0xFFCC33 : TIER_COLORS[0]);
+                graphics.drawString(this.font, Component.translatable(medal.key() + ".desc", medal.target(0)),
+                        roundX + 6, roundY + 9, COLOR_TEXT_FAINT);
+                roundY += 19;
+            }
+        }
+    }
+
+    private static void drawBar(GuiGraphics graphics, int x, int y, int width, int height, float progress, int color) {
+        graphics.fill(x, y, x + width, y + height, 0xA0000000);
+        graphics.fill(x, y, x + Math.round(width * Math.min(1f, progress)), y + height, color);
+    }
+
+    /** "[level] name", with the name cut short rather than running into the stats to its right. */
+    private void drawName(GuiGraphics graphics, ConquestScoreboardPacket.Entry e, int x, int y, int maxWidth) {
+        MutableComponent tag = KillFeedOverlay.levelTag(Rank.levelOf(e.lifetimeScore()));
+        graphics.drawString(this.font, tag, x, y, COLOR_TEXT);
+        String name = this.font.plainSubstrByWidth(e.name(), maxWidth - this.font.width(tag));
+        graphics.drawString(this.font, name, x + this.font.width(tag), y, e.nameColor() != 0 ? e.nameColor() : COLOR_TEXT);
     }
 
     @Override
@@ -444,10 +546,10 @@ public class ConquestScoreScreen extends Screen {
 
     private void drawLifetimeRow(GuiGraphics graphics, int x, int y, int width, int rank, ConquestScoreboardPacket.Entry e) {
         graphics.drawString(this.font, "#" + rank, x, y, COLOR_TEXT_DIM);
-        graphics.drawString(this.font, e.name(), x + 22, y, e.nameColor() != 0 ? e.nameColor() : COLOR_TEXT);
         String stats = e.lifetimeKills() + "  " + e.lifetimeDeaths()
                 + "  " + formatKd(e.lifetimeKills(), e.lifetimeDeaths()) + "  " + e.lifetimeRevives()
                 + "  " + e.lifetimeCaptures() + "  " + e.lifetimeWins() + "-" + e.lifetimeLosses();
+        drawName(graphics, e, x + 22, y, width - 26 - this.font.width(stats));
         graphics.drawString(this.font, stats, x + width - this.font.width(stats), y, COLOR_TEXT_DIM);
     }
 
@@ -486,8 +588,8 @@ public class ConquestScoreScreen extends Screen {
 
     private void drawRow(GuiGraphics graphics, int x, int y, int width, int rank, ConquestScoreboardPacket.Entry e) {
         graphics.drawString(this.font, "#" + rank, x, y, COLOR_TEXT_DIM);
-        graphics.drawString(this.font, e.name(), x + 22, y, e.nameColor() != 0 ? e.nameColor() : COLOR_TEXT);
         String stats = e.score() + "  " + e.kills() + "/" + e.deaths() + "/" + e.revives() + "/" + e.captures();
+        drawName(graphics, e, x + 22, y, width - 26 - this.font.width(stats));
         graphics.drawString(this.font, stats, x + width - this.font.width(stats), y, COLOR_TEXT_DIM);
     }
 

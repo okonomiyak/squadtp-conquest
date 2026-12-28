@@ -49,6 +49,8 @@ public final class Config {
     public static final ForgeConfigSpec.IntValue SCORE_PER_REVIVE;
     public static final ForgeConfigSpec.IntValue SCORE_PER_CAPTURE;
     public static final ForgeConfigSpec.IntValue SCORE_PER_OBJECTIVE_KILL;
+    public static final ForgeConfigSpec.IntValue SCORE_PER_KILL_STREAK;
+    public static final ForgeConfigSpec.IntValue DAILY_MISSION_SCORE;
     public static final ForgeConfigSpec.IntValue KILL_FEED_DURATION_SECONDS;
 
     public static final ForgeConfigSpec.IntValue BT_ATTACKER_TICKETS;
@@ -238,6 +240,12 @@ public final class Config {
                 .comment("Extra score points, on top of scorePerKill, for a kill where the killer or the victim is",
                         "inside a live capture point's radius (attacking or defending it). 0 disables the bonus.")
                 .defineInRange("scorePerObjectiveKill", 50, 0, 10000);
+        SCORE_PER_KILL_STREAK = b
+                .comment("Extra score points on every 5th kill without dying (5, 10, 15, ...). 0 disables the bonus.")
+                .defineInRange("scorePerKillStreak", 100, 0, 10000);
+        DAILY_MISSION_SCORE = b
+                .comment("Lifetime score (not spendable on call-ins) for completing a daily mission.")
+                .defineInRange("dailyMissionScore", 500, 0, 100000);
         SCORE_PER_CAPTURE = b
                 .comment("Score points awarded to each player present when a capture point flips to their team",
                         "(conquest/breakthrough only; awarded once per capture, split among whoever's in the",

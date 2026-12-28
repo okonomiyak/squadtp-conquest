@@ -16,6 +16,7 @@ import uk.iwaservice.squadtpconquest.compat.HeadshotCompat;
 import uk.iwaservice.squadtpconquest.conquest.ConquestManager;
 import uk.iwaservice.squadtpconquest.conquest.DamageLog;
 import uk.iwaservice.squadtpconquest.conquest.GameMode;
+import uk.iwaservice.squadtpconquest.conquest.Rank;
 import uk.iwaservice.squadtpconquest.conquest.RoundState;
 import uk.iwaservice.squadtpconquest.conquest.Team;
 import uk.iwaservice.squadtpconquest.network.KillFeedPacket;
@@ -89,7 +90,9 @@ public final class ScoreEvents {
             manager.recordObjectiveKill(killer, victim);
             int distance = (int) Math.round(killer.position().distanceTo(victim.position()));
             NetworkHandler.broadcast(new KillFeedPacket(killer.getGameProfile().getName(),
-                    victim.getGameProfile().getName(), distance, Config.KILL_FEED_DURATION_SECONDS.get() * 20));
+                    victim.getGameProfile().getName(), distance, Config.KILL_FEED_DURATION_SECONDS.get() * 20,
+                    Rank.levelOf(manager.totalLifetimeScore(killer.getUUID())),
+                    Rank.levelOf(manager.totalLifetimeScore(victim.getUUID()))));
             NetworkHandler.send(killer, new NoticePacket(HeadshotCompat.isHeadshot(killer, victim, source)
                     ? NoticePacket.Kind.HEADSHOT : NoticePacket.Kind.KILL,
                     victim.getGameProfile().getName(), Config.SCORE_PER_KILL.get(), distance));
@@ -100,7 +103,7 @@ public final class ScoreEvents {
         int windowTicks = Config.ASSIST_WINDOW_SECONDS.get() * 20;
         for (UUID attacker : DamageLog.recentAttackers(victim.getUUID(), server.getTickCount(), windowTicks, killerUuid)) {
             if (manager.teamOf(attacker).isCombatant() && !manager.sameSide(attacker, victim.getUUID())) {
-                manager.recordAssist(attacker);
+                manager.recordAssist(server, attacker);
                 ServerPlayer assister = server.getPlayerList().getPlayer(attacker);
                 if (assister != null) {
                     NetworkHandler.send(assister, new NoticePacket(NoticePacket.Kind.ASSIST,
@@ -156,7 +159,7 @@ public final class ScoreEvents {
         }
         Team targetTeam = manager.teamOf(target.getUUID());
         if (targetTeam.isCombatant() && manager.sameSide(reviver.getUUID(), target.getUUID())) {
-            manager.recordRevive(reviver.getUUID());
+            manager.recordRevive(target.server, reviver.getUUID());
             NetworkHandler.send(reviver, new NoticePacket(NoticePacket.Kind.REVIVE,
                     target.getGameProfile().getName(), Config.SCORE_PER_REVIVE.get(), 0));
         }

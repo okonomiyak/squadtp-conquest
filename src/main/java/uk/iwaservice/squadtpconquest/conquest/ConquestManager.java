@@ -38,6 +38,7 @@ import uk.iwaservice.squadtp.squad.TeleportHelper;
 import uk.iwaservice.squadtpconquest.Config;
 import uk.iwaservice.squadtpconquest.compat.ClassLoadoutCompat;
 import uk.iwaservice.squadtpconquest.network.AdminInfoPacket;
+import uk.iwaservice.squadtpconquest.network.CareerPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestScoreboardPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestSyncPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestZonesPacket;
@@ -84,6 +85,7 @@ public class ConquestManager extends SavedData {
     /** Block registry names terrain destruction never destroys, in addition to Config.INDESTRUCTIBLE_BLOCKS. */
     private final LinkedHashSet<String> protectedBlocks = new LinkedHashSet<>();
     private final CallIns callIns = new CallIns(this);
+    private final Careers careers = new Careers(this);
     private final BattleTerrain terrain = new BattleTerrain(this);
     private final TrainingRange range = new TrainingRange(this);
     /** Player UUID -> assigned team (players absent from the map are NEUTRAL). */
@@ -142,6 +144,9 @@ public class ConquestManager extends SavedData {
     private final Map<UUID, ScoreboardKey> lastScoreboard = new HashMap<>();
     private final Map<UUID, ConquestZonesPacket> lastZones = new HashMap<>();
     private final Map<UUID, AdminInfoPacket> lastAdminInfo = new HashMap<>();
+    private final Map<UUID, CareerPacket> lastCareer = new HashMap<>();
+    /** Transient: each online player's level as of the last tick, to announce rank-ups. */
+    private final Map<UUID, Integer> lastLevel = new HashMap<>();
 
     private RoundState state = RoundState.WAITING;
     /** Seconds since /conquest start, ticked only while IN_PROGRESS. */
@@ -742,6 +747,7 @@ public class ConquestManager extends SavedData {
     public void recordKill(MinecraftServer server, UUID player) {
         scoreOf(player).kills++;
         lifetimeScoreOf(player).kills++;
+        careers.record(server, player, Stat.KILL); // before a Squad DM kill limit can end the round
         if (isRetreating() && teamOf(player) == attackerTeam) {
             attackerTickets += Config.BT_RETREAT_KILL_TICKETS.get();
             attackerTicketsMax = Math.max(attackerTicketsMax, attackerTickets);
@@ -758,24 +764,28 @@ public class ConquestManager extends SavedData {
     public void recordDeath(UUID player) {
         scoreOf(player).deaths++;
         lifetimeScoreOf(player).deaths++;
+        careers.resetStreak(player);
         setDirty();
     }
 
-    public void recordAssist(UUID player) {
+    public void recordAssist(MinecraftServer server, UUID player) {
         scoreOf(player).assists++;
         lifetimeScoreOf(player).assists++;
+        careers.record(server, player, Stat.ASSIST);
         setDirty();
     }
 
-    public void recordRevive(UUID player) {
+    public void recordRevive(MinecraftServer server, UUID player) {
         scoreOf(player).revives++;
         lifetimeScoreOf(player).revives++;
+        careers.record(server, player, Stat.REVIVE);
         setDirty();
     }
 
-    public void recordCapture(UUID player) {
+    public void recordCapture(MinecraftServer server, UUID player) {
         scoreOf(player).captures++;
         lifetimeScoreOf(player).captures++;
+        careers.record(server, player, Stat.CAPTURE);
         setDirty();
     }
 
@@ -794,6 +804,7 @@ public class ConquestManager extends SavedData {
             }
             scoreOf(killer.getUUID()).objectiveKills++;
             lifetimeScoreOf(killer.getUUID()).objectiveKills++;
+            careers.record(killer.server, killer.getUUID(), Stat.OBJECTIVE_KILL);
             setDirty();
             NetworkHandler.send(killer, new NoticePacket(point.getOwner() == teamOf(killer.getUUID())
                     ? NoticePacket.Kind.DEFEND : NoticePacket.Kind.ATTACK, point.getName(), bonus, 0));
@@ -822,8 +833,12 @@ public class ConquestManager extends SavedData {
         return scores.computeIfAbsent(player, k -> new PlayerScore());
     }
 
-    private PlayerScore lifetimeScoreOf(UUID player) {
+    PlayerScore lifetimeScoreOf(UUID player) {
         return lifetimeScores.computeIfAbsent(player, k -> new PlayerScore());
+    }
+
+    PlayerScore peekLifetimeScore(UUID player) {
+        return lifetimeScores.getOrDefault(player, new PlayerScore());
     }
 
     /** Weighted total: kills/assists/revives per the scoreboard config, deaths don't subtract. */
@@ -844,7 +859,15 @@ public class ConquestManager extends SavedData {
                 + s.assists * Config.SCORE_PER_ASSIST.get()
                 + s.revives * Config.SCORE_PER_REVIVE.get()
                 + s.captures * Config.SCORE_PER_CAPTURE.get()
-                + s.objectiveKills * Config.SCORE_PER_OBJECTIVE_KILL.get();
+                + s.objectiveKills * Config.SCORE_PER_OBJECTIVE_KILL.get()
+                + s.bonus;
+    }
+
+    /** Back to level 1: wipes the lifetime stats, medals and daily mission progress. This round's score stays. */
+    public void resetCareer(UUID player) {
+        lifetimeScores.remove(player);
+        careers.reset(player);
+        setDirty();
     }
 
     /** This round's score minus whatever the player has already spent on call-ins this round. */
@@ -1973,6 +1996,7 @@ public class ConquestManager extends SavedData {
         resultElapsedSeconds = 0;
         lastWinner = null;
         scores.clear();
+        careers.clearStreaks();
         pendingAttackerRespawns.clear();
         zoneIntrusionSeconds.clear();
         boundaryOutsideSeconds.clear();
@@ -2727,7 +2751,7 @@ public class ConquestManager extends SavedData {
                         Component.translatable("conquest.msg.captured", holder.display(), point.getName()).withStyle(ChatFormatting.GOLD));
                 for (UUID uuid : occ.inZone()) {
                     if (teamOf(uuid) == holder) {
-                        recordCapture(uuid);
+                        recordCapture(server, uuid);
                         ServerPlayer capturer = server.getPlayerList().getPlayer(uuid);
                         if (capturer != null) {
                             NetworkHandler.send(capturer, new NoticePacket(NoticePacket.Kind.CAPTURE,
@@ -3192,6 +3216,15 @@ public class ConquestManager extends SavedData {
                 NetworkHandler.send(player, zones);
             }
             syncAdminInfo(player);
+            int level = Rank.levelOf(totalLifetimeScore(id));
+            Integer previousLevel = lastLevel.put(id, level);
+            if (previousLevel != null && level > previousLevel) {
+                NetworkHandler.send(player, new NoticePacket(NoticePacket.Kind.RANK_UP, "", level, 0));
+            }
+            CareerPacket career = careers.packet(id);
+            if (!career.equals(lastCareer.put(id, career))) {
+                NetworkHandler.send(player, career);
+            }
         }
     }
 
@@ -3225,6 +3258,8 @@ public class ConquestManager extends SavedData {
         lastScoreboard.remove(player);
         lastZones.remove(player);
         lastAdminInfo.remove(player);
+        lastCareer.remove(player);
+        lastLevel.remove(player);
     }
 
     // --- admin screens ---
@@ -3462,6 +3497,7 @@ public class ConquestManager extends SavedData {
                     PlayerScore lifetime = lifetimeScoreOf(e.getKey());
                     if (e.getValue() == winner) {
                         lifetime.wins++;
+                        careers.record(server, e.getKey(), Stat.WIN);
                     } else {
                         lifetime.losses++;
                     }
@@ -3506,6 +3542,7 @@ public class ConquestManager extends SavedData {
                     PlayerScore lifetime = lifetimeScoreOf(e.getKey());
                     if (e.getValue().equals(winnerSquad)) {
                         lifetime.wins++;
+                        careers.record(server, e.getKey(), Stat.WIN);
                     } else {
                         lifetime.losses++;
                     }
@@ -3535,6 +3572,12 @@ public class ConquestManager extends SavedData {
     /** The shared tail of {@link #endRound}/{@link #endSdmRound}: MVP, rewards, gather teleport, terrain, revive reset. */
     private void finishRound(MinecraftServer server, Predicate<UUID> onWinningSide) {
         announceMvp(server);
+        // Online players only: team membership outlives a logout.
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (teamOf(player.getUUID()).isCombatant()) {
+                careers.record(server, player.getUUID(), Stat.ROUND_PLAYED);
+            }
+        }
         awardClassloadoutPoints(server, onWinningSide);
         teleportToGatherPoint(server);
         terrain.restoreTerrainSnapshot(server);
@@ -3602,6 +3645,9 @@ public class ConquestManager extends SavedData {
         if (mvp != null) {
             broadcast(server, Component.translatable("conquest.msg.mvp",
                     mvp.getGameProfile().getName(), mvpScore).withStyle(ChatFormatting.AQUA));
+            if (mvpScore > 0) {
+                careers.record(server, mvp.getUUID(), Stat.MVP);
+            }
         }
         if (topA != null) {
             broadcast(server, Component.translatable("conquest.msg.team_top",
@@ -3959,6 +4005,7 @@ public class ConquestManager extends SavedData {
             score.captures = s.getInt("Captures");
             score.objectiveKills = s.getInt("ObjectiveKills");
             score.spent = s.getInt("Spent");
+            score.bonus = s.getInt("Bonus");
             manager.scores.put(s.getUUID("Uuid"), score);
         }
         ListTag lifetimeScoreList = tag.getList("LifetimeScores", Tag.TAG_COMPOUND);
@@ -3973,6 +4020,7 @@ public class ConquestManager extends SavedData {
             score.objectiveKills = s.getInt("ObjectiveKills");
             score.wins = s.getInt("Wins");
             score.losses = s.getInt("Losses");
+            score.bonus = s.getInt("Bonus");
             manager.lifetimeScores.put(s.getUUID("Uuid"), score);
         }
         ListTag presetList = tag.getList("Presets", Tag.TAG_COMPOUND);
@@ -4000,6 +4048,7 @@ public class ConquestManager extends SavedData {
             manager.protectedBlocks.add(protectedBlockList.getString(i));
         }
         manager.callIns.load(tag);
+        manager.careers.load(tag);
         manager.attackerTeam = tag.contains("AttackerTeam") ? Team.valueOf(tag.getString("AttackerTeam")) : Team.A;
         manager.activeSectorNumber = tag.getInt("ActiveSectorNumber");
         manager.attackerTickets = tag.getInt("AttackerTickets");
@@ -4128,6 +4177,7 @@ public class ConquestManager extends SavedData {
             s.putInt("Captures", e.getValue().captures);
             s.putInt("ObjectiveKills", e.getValue().objectiveKills);
             s.putInt("Spent", e.getValue().spent);
+            s.putInt("Bonus", e.getValue().bonus);
             scoreList.add(s);
         }
         tag.put("Scores", scoreList);
@@ -4143,6 +4193,7 @@ public class ConquestManager extends SavedData {
             s.putInt("ObjectiveKills", e.getValue().objectiveKills);
             s.putInt("Wins", e.getValue().wins);
             s.putInt("Losses", e.getValue().losses);
+            s.putInt("Bonus", e.getValue().bonus);
             lifetimeScoreList.add(s);
         }
         tag.put("LifetimeScores", lifetimeScoreList);
@@ -4172,6 +4223,7 @@ public class ConquestManager extends SavedData {
         }
         tag.put("ProtectedBlocks", protectedBlockList);
         callIns.save(tag);
+        careers.save(tag);
         tag.putString("AttackerTeam", attackerTeam.name());
         tag.putInt("ActiveSectorNumber", activeSectorNumber);
         tag.putInt("AttackerTickets", attackerTickets);

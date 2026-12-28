@@ -9,6 +9,7 @@ import uk.iwaservice.squadtpconquest.network.AdminInfoPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestScoreboardPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestSyncPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestZonesPacket;
+import uk.iwaservice.squadtpconquest.network.CareerPacket;
 import uk.iwaservice.squadtpconquest.network.NoticePacket;
 import uk.iwaservice.squadtpconquest.network.RoundResultPacket;
 
@@ -28,7 +29,8 @@ public final class ConquestClientData {
     public record PinEntry(String placerName, ResourceLocation dimension, BlockPos pos, long expiryGameTime) {}
 
     /** One kill feed line (see {@link uk.iwaservice.squadtpconquest.network.KillFeedPacket}). */
-    public record KillFeedEntry(String attackerName, String victimName, int distanceMeters, long expiryGameTime) {}
+    public record KillFeedEntry(String attackerName, String victimName, int distanceMeters, long expiryGameTime,
+                                int attackerLevel, int victimLevel) {}
 
     private static final Map<UUID, SpotEntry> spots = new HashMap<>();
     /** Keyed by placer UUID — each player has at most one active pin. */
@@ -171,8 +173,22 @@ public final class ConquestClientData {
         resultPending = false;
     }
 
+    /** Your own career, for the scoreboard screen's third page; null until the server sends it. */
+    @Nullable
+    private static CareerPacket career;
+
+    public static synchronized void setCareer(CareerPacket packet) {
+        career = packet;
+    }
+
+    @Nullable
+    public static synchronized CareerPacket getCareer() {
+        return career;
+    }
+
     /** Called on logout: puts every round/sync field back to its initial value so the next world starts clean. */
     public static synchronized void reset() {
+        career = null;
         points = List.of();
         ticketsA = 0;
         ticketsB = 0;
@@ -312,8 +328,9 @@ public final class ConquestClientData {
         pins.clear();
     }
 
-    public static synchronized void addKillFeedEntry(String attackerName, String victimName, int distanceMeters, long expiryGameTime) {
-        killFeed.add(new KillFeedEntry(attackerName, victimName, distanceMeters, expiryGameTime));
+    public static synchronized void addKillFeedEntry(String attackerName, String victimName, int distanceMeters, long expiryGameTime,
+                                                     int attackerLevel, int victimLevel) {
+        killFeed.add(new KillFeedEntry(attackerName, victimName, distanceMeters, expiryGameTime, attackerLevel, victimLevel));
         while (killFeed.size() > MAX_KILL_FEED_ENTRIES) {
             killFeed.remove(0);
         }

@@ -17,7 +17,7 @@ public final class NetworkHandler {
     // Bump whenever a packet's wire format changes (field added/removed/reordered).
     // A mismatch then fails the connection handshake with a clear message instead
     // of silently decoding a malformed packet and crashing the client mid-game.
-    private static final String PROTOCOL_VERSION = "32";
+    private static final String PROTOCOL_VERSION = "33";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(SquadTpConquest.MODID, "main"),
@@ -71,6 +71,11 @@ public final class NetworkHandler {
                 .decoder(AdminInfoPacket::decode)
                 .consumerMainThread(AdminInfoPacket::handle)
                 .add();
+        CHANNEL.messageBuilder(CareerPacket.class, 9, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(CareerPacket::encode)
+                .decoder(CareerPacket::decode)
+                .consumerMainThread(CareerPacket::handle)
+                .add();
     }
 
     public static void send(ServerPlayer player, ConquestSyncPacket packet) {
@@ -102,6 +107,10 @@ public final class NetworkHandler {
     }
 
     public static void send(ServerPlayer player, AdminInfoPacket packet) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+    }
+
+    public static void send(ServerPlayer player, CareerPacket packet) {
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
     }
 
