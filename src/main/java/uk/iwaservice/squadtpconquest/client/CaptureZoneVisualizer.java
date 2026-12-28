@@ -50,7 +50,7 @@ public final class CaptureZoneVisualizer {
         }
         ConquestZonesPacket zones = ConquestClientData.getZones();
         for (ConquestZonesPacket.Box box : zones.boxes()) {
-            if (box.dimension().equals(dim)) {
+            if (box.dimension().equals(dim) && !box.wall()) { // walls: CombatAreaWalls
                 renderBox(level, box.min(), box.max(), box.rgb());
             }
         }
