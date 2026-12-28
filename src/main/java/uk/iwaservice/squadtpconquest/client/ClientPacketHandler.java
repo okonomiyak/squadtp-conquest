@@ -80,6 +80,8 @@ public final class ClientPacketHandler {
     public static void handleNotice(NoticePacket msg) {
         switch (msg.kind()) {
             case KILLED_BY -> ConquestClientData.setKilledBy(msg);
+            case POINT_TAKEN, POINT_LOST, SECTOR_TAKEN, SECTOR_LOST, FRONT_PUSH, FRONT_HOLD ->
+                    ConquestClientData.setBanner(msg);
             case DANGER_ZONE, DANGER_BOUNDARY -> {
                 ConquestClientData.setDanger(msg);
                 play(SoundEvents.NOTE_BLOCK_BIT.value(), msg.amount() <= 3 ? 1.6f : 1.0f, 1.0f);

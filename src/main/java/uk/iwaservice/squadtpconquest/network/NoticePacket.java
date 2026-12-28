@@ -16,7 +16,9 @@ public record NoticePacket(Kind kind, String name, int amount, int distance) imp
         /** The viewer was downed or killed by {@code name}. */
         KILLED_BY,
         /** The viewer is about to be executed for being in an enemy area / outside the battlefield. */
-        DANGER_ZONE, DANGER_BOUNDARY
+        DANGER_ZONE, DANGER_BOUNDARY,
+        /** Team announcements about the front, for the banner under the point icons; {@code name} is the point or sector. */
+        POINT_TAKEN, POINT_LOST, SECTOR_TAKEN, SECTOR_LOST, FRONT_PUSH, FRONT_HOLD
     }
 
     public static final Type<NoticePacket> TYPE =

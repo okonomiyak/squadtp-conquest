@@ -53,6 +53,11 @@ public final class ConquestClientData {
     @Nullable
     private static NoticePacket danger;
     private static long dangerMillis;
+    public static final long BANNER_MILLIS = 3000L;
+    /** Latest front announcement; a newer one replaces it. */
+    @Nullable
+    private static NoticePacket banner;
+    private static long bannerMillis;
 
     private static List<ConquestSyncPacket.PointStatus> points = List.of();
     private static int ticketsA;
@@ -338,6 +343,20 @@ public final class ConquestClientData {
         dangerMillis = net.minecraft.Util.getMillis();
     }
 
+    public static synchronized void setBanner(NoticePacket notice) {
+        banner = notice;
+        bannerMillis = net.minecraft.Util.getMillis();
+    }
+
+    @Nullable
+    public static synchronized NoticePacket getBanner() {
+        return getBannerMillisLeft() > 0 ? banner : null;
+    }
+
+    public static synchronized long getBannerMillisLeft() {
+        return bannerMillis + BANNER_MILLIS - net.minecraft.Util.getMillis();
+    }
+
     /** The server repeats the notice every second while in danger, so it fades out shortly after the last one. */
     @Nullable
     public static synchronized NoticePacket getDanger() {
@@ -361,6 +380,7 @@ public final class ConquestClientData {
         popups.clear();
         killedBy = null;
         danger = null;
+        banner = null;
     }
 
     public static synchronized int getTicketsA() {
