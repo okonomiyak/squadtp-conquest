@@ -5,6 +5,7 @@ import net.minecraft.resources.ResourceLocation;
 import uk.iwaservice.squadtpconquest.conquest.GameMode;
 import uk.iwaservice.squadtpconquest.conquest.RoundState;
 import uk.iwaservice.squadtpconquest.conquest.Team;
+import uk.iwaservice.squadtpconquest.network.AdminInfoPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestScoreboardPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestSyncPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestZonesPacket;
@@ -100,6 +101,7 @@ public final class ConquestClientData {
     private static long resultOpenAtMillis;
     /** Incremented on every update; lets the GUI detect changes cheaply. */
     private static int revision;
+    private static AdminInfoPacket adminInfo = AdminInfoPacket.EMPTY;
 
     public static synchronized void apply(List<ConquestSyncPacket.PointStatus> newPoints,
                                           int newTicketsA, int newTicketsB, boolean newActive, RoundState newState,
@@ -203,6 +205,16 @@ public final class ConquestClientData {
         retreating = false;
         lastResult = null;
         resultPending = false;
+        adminInfo = AdminInfoPacket.EMPTY;
+        revision++;
+    }
+
+    public static synchronized AdminInfoPacket getAdminInfo() {
+        return adminInfo;
+    }
+
+    public static synchronized void setAdminInfo(AdminInfoPacket info) {
+        adminInfo = info;
         revision++;
     }
 

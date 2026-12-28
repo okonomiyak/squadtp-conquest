@@ -42,15 +42,21 @@ public final class ZoneSelection {
         player.displayClientMessage(Component.translatable(
                 corner1 ? "conquest.msg.wand_corner1_set" : "conquest.msg.wand_corner2_set",
                 pos.getX(), pos.getY(), pos.getZ()).withStyle(ChatFormatting.GOLD), true);
+        ConquestManager.get(player.server).syncAdminInfo(player);
     }
 
     /** Both corners of the player's current selection, or null if either is unset or they've since changed dimension. */
     @Nullable
     public static BlockPos[] get(ServerPlayer player) {
+        BlockPos[] corners = corners(player);
+        return corners[0] == null || corners[1] == null ? null : corners;
+    }
+
+    /** Corner 1 and 2, null where unset; both null if the selection is in another dimension. */
+    public static BlockPos[] corners(ServerPlayer player) {
         Corners corners = selections.get(player.getUUID());
-        if (corners == null || corners.pos1() == null || corners.pos2() == null
-                || !corners.dim().equals(player.level().dimension())) {
-            return null;
+        if (corners == null || !corners.dim().equals(player.level().dimension())) {
+            return new BlockPos[2];
         }
         return new BlockPos[]{corners.pos1(), corners.pos2()};
     }

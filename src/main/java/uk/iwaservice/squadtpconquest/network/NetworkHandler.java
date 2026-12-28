@@ -66,6 +66,11 @@ public final class NetworkHandler {
                 .decoder(NoticePacket::decode)
                 .consumerMainThread(NoticePacket::handle)
                 .add();
+        CHANNEL.messageBuilder(AdminInfoPacket.class, 8, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(AdminInfoPacket::encode)
+                .decoder(AdminInfoPacket::decode)
+                .consumerMainThread(AdminInfoPacket::handle)
+                .add();
     }
 
     public static void send(ServerPlayer player, ConquestSyncPacket packet) {
@@ -93,6 +98,10 @@ public final class NetworkHandler {
     }
 
     public static void send(ServerPlayer player, NoticePacket packet) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+    }
+
+    public static void send(ServerPlayer player, AdminInfoPacket packet) {
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
     }
 

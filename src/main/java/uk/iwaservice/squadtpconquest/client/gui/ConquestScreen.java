@@ -6,13 +6,17 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.util.FormattedCharSequence;
 import uk.iwaservice.squadtp.client.SquadClientData;
 import uk.iwaservice.squadtpconquest.client.ConquestClientData;
 import uk.iwaservice.squadtpconquest.conquest.GameMode;
 import uk.iwaservice.squadtpconquest.conquest.RoundState;
+import uk.iwaservice.squadtpconquest.conquest.Sector;
 import uk.iwaservice.squadtpconquest.conquest.Team;
+import uk.iwaservice.squadtpconquest.network.AdminInfoPacket;
 import uk.iwaservice.squadtpconquest.network.ConquestSyncPacket;
 
 import java.util.ArrayList;
@@ -30,7 +34,8 @@ import java.util.UUID;
  * squadtp's GUI.
  *
  * Tabbed: everyone sees STATUS (tickets/points/team/squad); admins additionally
- * get SETUP (point/spawn/zone/mode/round controls) and, only in breakthrough
+ * get SETUP (point/spawn/zone/mode/round controls), AREAS (zone wand selection),
+ * READY (start checks, presets), PLAYERS (teams) and, only in breakthrough
  * mode, SECTORS. Only one tab's content exists on screen at a time, so the
  * panel is much shorter than the old single-scroll layout.
  *
@@ -43,7 +48,10 @@ public class ConquestScreen extends Screen {
     private enum Tab {
         STATUS("conquest.gui.tab_status"),
         SETUP("conquest.gui.tab_setup"),
-        SECTORS("conquest.gui.tab_sectors");
+        SECTORS("conquest.gui.tab_sectors"),
+        AREAS("conquest.gui.tab_areas"),
+        READY("conquest.gui.tab_ready"),
+        PLAYERS("conquest.gui.tab_players");
 
         private final String labelKey;
 
@@ -58,6 +66,10 @@ public class ConquestScreen extends Screen {
     private static final int MAX_SECTOR_ROWS = 5;
     private static final int MAX_SQUAD_ROWS = 5;
     private static final int MAX_CALLIN_ROWS = 5;
+    private static final int MAX_AREA_ROWS = 4;
+    private static final int MAX_CHECK_LINES = 6;
+    private static final int MAX_PRESET_ROWS = 4;
+    private static final int MAX_PLAYER_ROWS = 10;
 
     private static final int HEADER_H = 24;
     private static final int PAD = 12;
@@ -95,6 +107,26 @@ public class ConquestScreen extends Screen {
     private int sectorRows;
     private Map<Integer, List<String>> sectorPoints = Map.of();
     private List<Integer> sectorNumbersOrdered = List.of();
+    private final Map<Integer, Sector.Role> sectorRoles = new TreeMap<>();
+
+    // AREAS / READY / PLAYERS tabs: text is laid out during rebuild (x/y relative to the panel),
+    // so render() never indexes into server lists that may have shrunk since.
+    private record Text(int x, int y, FormattedCharSequence text, int color) {}
+
+    private final List<Text> texts = new ArrayList<>();
+    private int listScroll;
+    private int listMax;
+    private int hintY;
+    private int hintOffset;
+    private int hintRows;
+    private int hintTotal;
+
+    /** Command of the confirm button that was pressed once and waits for the second press. */
+    private String armedCommand;
+    private EditBox zoneNameBox;
+    private EditBox presetNameBox;
+    /** Last free zone name the server suggested. */
+    private String zoneSuggestion = "";
 
     // Scroll offsets for the three lists that can overflow their fixed row cap. Persist across
     // rebuild() (unlike EditBox contents) so scrolling survives the once-a-second data refresh.
@@ -113,6 +145,13 @@ public class ConquestScreen extends Screen {
         super(Component.translatable("conquest.gui.title"));
     }
 
+    /** Opens on the AREAS tab (sneak + right-click with the zone wand). */
+    public static ConquestScreen areas() {
+        ConquestScreen screen = new ConquestScreen();
+        screen.activeTab = Tab.AREAS;
+        return screen;
+    }
+
     @Override
     protected void init() {
         rebuild();
@@ -126,13 +165,18 @@ public class ConquestScreen extends Screen {
     }
 
     private void rebuild() {
+        boolean zoneFocused = zoneNameBox != null && getFocused() == zoneNameBox;
+        boolean presetFocused = presetNameBox != null && getFocused() == presetNameBox;
         clearWidgets();
+        texts.clear();
+        listMax = 0;
+        hintTotal = 0;
         dataRevision = ConquestClientData.getRevision();
 
-        panelWidth = Math.min(280, this.width - 16);
+        boolean admin = ConquestClientData.canAdmin();
+        panelWidth = Math.min(admin ? 320 : 280, this.width - 16);
         panelLeft = (this.width - panelWidth) / 2;
 
-        boolean admin = ConquestClientData.canAdmin();
         List<Tab> tabs = new ArrayList<>();
         tabs.add(Tab.STATUS);
         if (admin) {
@@ -140,6 +184,9 @@ public class ConquestScreen extends Screen {
             if (ConquestClientData.getMode() == GameMode.BREAKTHROUGH) {
                 tabs.add(Tab.SECTORS);
             }
+            tabs.add(Tab.AREAS);
+            tabs.add(Tab.READY);
+            tabs.add(Tab.PLAYERS);
         }
         if (!tabs.contains(activeTab)) {
             activeTab = Tab.STATUS;
@@ -154,6 +201,8 @@ public class ConquestScreen extends Screen {
                 Tab tab = tabs.get(i);
                 Button tabButton = FlatButton.tab(Component.translatable(tab.labelKey), b -> {
                             activeTab = tab;
+                            armedCommand = null;
+                            listScroll = 0;
                             rebuild();
                         }, panelLeft + PAD + i * (tabWidth + gap), 0, tabWidth, 16, () -> tab == activeTab);
                 placeAt(tabButton, cursor);
@@ -166,12 +215,31 @@ public class ConquestScreen extends Screen {
             cursor = buildStatusTab(cursor);
         } else if (activeTab == Tab.SETUP) {
             cursor = buildSetupTab(cursor);
-        } else {
+        } else if (activeTab == Tab.SECTORS) {
             cursor = buildSectorSection(cursor);
+        } else if (activeTab == Tab.AREAS) {
+            cursor = buildAreasTab(cursor);
+        } else if (activeTab == Tab.READY) {
+            cursor = buildReadyTab(cursor);
+        } else {
+            cursor = buildPlayersTab(cursor);
         }
 
         panelHeight = cursor + PAD;
+        // Widgets were placed against the previous panelTop; move them to the new one.
+        int oldTop = panelTop;
         panelTop = Math.max(12, (this.height - panelHeight) / 2 - 8);
+        for (var child : children()) {
+            if (child instanceof AbstractWidget widget) {
+                widget.setY(widget.getY() + panelTop - oldTop);
+            }
+        }
+
+        if (zoneFocused && children().contains(zoneNameBox)) {
+            setFocused(zoneNameBox);
+        } else if (presetFocused && children().contains(presetNameBox)) {
+            setFocused(presetNameBox);
+        }
     }
 
     /**
@@ -305,6 +373,12 @@ public class ConquestScreen extends Screen {
         addRenderableWidget(removeZoneB);
         cursor += 20;
 
+        Button wand = new FlatButton(Component.translatable("conquest.gui.wand"),
+                b -> command("give @s squadtpconquest:zone_wand"), panelLeft + PAD, 0, panelWidth - 2 * PAD, 16);
+        placeAt(wand, cursor);
+        addRenderableWidget(wand);
+        cursor += 18;
+
         GameMode currentMode = ConquestClientData.getMode();
         GameMode[] modes = GameMode.values();
         GameMode nextMode = modes[(currentMode.ordinal() + 1) % modes.length];
@@ -314,6 +388,14 @@ public class ConquestScreen extends Screen {
         addRenderableWidget(modeToggle);
         cursor += 22;
 
+        addRoundButton(cursor);
+        cursor += 26;
+
+        return cursor;
+    }
+
+    /** Start / cancel / stop / reset, depending on the round state. */
+    private void addRoundButton(int relY) {
         RoundState state = ConquestClientData.getState();
         String toggleKey = switch (state) {
             case WAITING -> "conquest.gui.start";
@@ -327,11 +409,8 @@ public class ConquestScreen extends Screen {
             case ENDED -> "conquest reset";
         };
         Button toggle = new FlatButton(Component.translatable(toggleKey), b -> command(toggleCommand), panelLeft + PAD, 0, panelWidth - 2 * PAD, 20);
-        placeAt(toggle, cursor);
+        placeAt(toggle, relY);
         addRenderableWidget(toggle);
-        cursor += 26;
-
-        return cursor;
     }
 
     private static int clamp(int value, int min, int max) {
@@ -359,6 +438,11 @@ public class ConquestScreen extends Screen {
             if (p.sectorNumber() > 0) {
                 allSectorPoints.computeIfAbsent(p.sectorNumber(), k -> new ArrayList<>()).add(p.name());
             }
+        }
+        sectorRoles.clear();
+        for (AdminInfoPacket.SectorInfo sector : ConquestClientData.getAdminInfo().sectors()) {
+            allSectorPoints.computeIfAbsent(sector.number(), k -> new ArrayList<>());
+            sectorRoles.put(sector.number(), sector.role());
         }
         sectorPoints = allSectorPoints;
         sectorNumbersOrdered = new ArrayList<>(allSectorPoints.keySet());
@@ -437,9 +521,272 @@ public class ConquestScreen extends Screen {
                 b -> command("conquest sector " + sectorNumberBox.getValue() + " timelimit " + timeLimitBox.getValue()), panelLeft + PAD + 54, 0, panelWidth - 2 * PAD - 54, 18);
         placeAt(setTimeLimit, cursor);
         addRenderableWidget(setTimeLimit);
+        cursor += 20;
+
+        Team attacker = ConquestClientData.getAttackerTeam();
+        Team other = attacker == Team.A ? Team.B : Team.A;
+        add(new FlatButton(Component.translatable("conquest.gui.attacker_toggle", attacker.display()),
+                b -> command("conquest breakthrough attacker " + other.key()), panelLeft + PAD, 0, sectorHalf, 18), cursor);
+        add(new FlatButton(Component.translatable("conquest.gui.role_switch"),
+                b -> switchRole(sectorNumberBox.getValue()), panelLeft + PAD + sectorHalf + 4, 0, sectorHalf, 18), cursor);
         cursor += 24;
 
         return cursor;
+    }
+
+    /** Cycles the sector's role normal -> attacker_base -> defender_base; the server rejects unknown numbers. */
+    private void switchRole(String number) {
+        Sector.Role role = Sector.Role.NORMAL;
+        for (AdminInfoPacket.SectorInfo sector : ConquestClientData.getAdminInfo().sectors()) {
+            if (String.valueOf(sector.number()).equals(number)) {
+                role = sector.role();
+            }
+        }
+        Sector.Role next = Sector.Role.values()[(role.ordinal() + 1) % Sector.Role.values().length];
+        command("conquest sector " + number + " role " + next.key());
+    }
+
+    /** Wand selection, then the buttons that turn it into an area or zone. */
+    private int buildAreasTab(int cursor) {
+        AdminInfoPacket info = ConquestClientData.getAdminInfo();
+        BlockPos c1 = info.corner1();
+        BlockPos c2 = info.corner2();
+        boolean selected = c1 != null && c2 != null;
+        Component selection = selected
+                ? Component.translatable("conquest.gui.selection_size", Math.abs(c1.getX() - c2.getX()) + 1,
+                        Math.abs(c1.getY() - c2.getY()) + 1, Math.abs(c1.getZ() - c2.getZ()) + 1)
+                : c1 == null && c2 == null ? Component.translatable("conquest.gui.selection_none")
+                : Component.translatable("conquest.gui.selection_missing", c1 == null ? 1 : 2);
+        text(PAD, cursor, selection, selected ? COLOR_TEXT : COLOR_TEXT_DIM);
+        cursor += 12;
+
+        int inner = panelWidth - 2 * PAD;
+        int half = (inner - 4) / 2;
+        int third = (inner - 8) / 3;
+        addArea(info, "zone_a", "conquest zone a set", selected, PAD, cursor, half);
+        addArea(info, "zone_b", "conquest zone b set", selected, PAD + half + 4, cursor, half);
+        cursor += 18;
+        addArea(info, "boundary", "conquest boundary set", selected, PAD, cursor, third);
+        addArea(info, "terrain", "conquest terrain set", selected, PAD + third + 4, cursor, third);
+        addArea(info, "range", "conquest range set", selected, PAD + 2 * (third + 4), cursor, third);
+        cursor += 20;
+
+        String suggestion = info.freeZoneName();
+        String name = zoneNameBox == null || zoneNameBox.getValue().equals(zoneSuggestion) ? suggestion : zoneNameBox.getValue();
+        zoneSuggestion = suggestion;
+        zoneNameBox = nameBox("conquest.gui.zone_name", name, 16, third);
+        add(zoneNameBox, cursor);
+        addZone("conquest.gui.protectzone", "conquest protectzone add ", selected, PAD + third + 4, cursor, third);
+        addZone("conquest.gui.spawnzone", "conquest spawnzone add ", selected, PAD + 2 * (third + 4), cursor, third);
+        cursor += 20;
+
+        List<AdminInfoPacket.SectorInfo> sectors = info.sectors();
+        if (sectors.isEmpty()) {
+            text(PAD, cursor, Component.translatable("conquest.gui.no_sector_area"), COLOR_TEXT_FAINT);
+            return cursor + 10;
+        }
+        text(PAD, cursor, Component.translatable("conquest.gui.sector_areas"), COLOR_TEXT_DIM);
+        int rows = (sectors.size() + 1) / 2;
+        int first = scrollList(rows, MAX_AREA_ROWS) * 2;
+        hint(cursor, first, MAX_AREA_ROWS * 2, sectors.size());
+        cursor += 11;
+        for (int i = 0; i < Math.min(MAX_AREA_ROWS * 2, sectors.size() - first); i++) {
+            AdminInfoPacket.SectorInfo sector = sectors.get(first + i);
+            MutableComponent label = Component.translatable("conquest.gui.sector_area", sector.number());
+            String command = "conquest sector " + sector.number() + " area";
+            Button button = areaButton(label, command, sector.hasArea(), PAD + i % 2 * (half + 4), half);
+            button.active = selected;
+            add(button, cursor + i / 2 * 16);
+        }
+        return cursor + Math.min(MAX_AREA_ROWS, rows) * 16;
+    }
+
+    private void addArea(AdminInfoPacket info, String area, String command, boolean active, int x, int y, int w) {
+        Button button = areaButton(Component.translatable("conquest.gui.area_" + area), command,
+                info.areasSet().contains(area), x, w);
+        button.active = active;
+        add(button, y);
+    }
+
+    /** An area that already exists is marked and needs a second press, since this overwrites it. */
+    private Button areaButton(MutableComponent label, String command, boolean set, int x, int w) {
+        if (set) {
+            return confirmButton(label.append(" \u2714"), command, panelLeft + x, w, 16);
+        }
+        return new FlatButton(label, b -> command(command), panelLeft + x, 0, w, 16);
+    }
+
+    private void addZone(String labelKey, String prefix, boolean active, int x, int y, int w) {
+        Button button = new FlatButton(Component.translatable(labelKey), b -> {
+            if (!zoneNameBox.getValue().isEmpty()) {
+                command(prefix + zoneNameBox.getValue());
+            }
+        }, panelLeft + x, 0, w, 16);
+        button.active = active;
+        add(button, y);
+    }
+
+    /** Start checks, round button, map presets. */
+    private int buildReadyTab(int cursor) {
+        AdminInfoPacket info = ConquestClientData.getAdminInfo();
+        int inner = panelWidth - 2 * PAD;
+        if (ConquestClientData.getState() != RoundState.WAITING) {
+            text(PAD, cursor, Component.translatable("conquest.gui.checks_waiting"), COLOR_TEXT_FAINT);
+            cursor += 10;
+        } else if (info.checks().isEmpty()) {
+            text(PAD, cursor, Component.translatable("conquest.gui.checks_ok"), 0xFF55FF55);
+            cursor += 10;
+        } else {
+            // Required ones first, so they are never the ones cut off.
+            List<AdminInfoPacket.Check> checks = new ArrayList<>(info.checks());
+            checks.sort((a, b) -> Boolean.compare(b.required(), a.required()));
+            int used = 0;
+            int shown = 0;
+            for (AdminInfoPacket.Check check : checks) {
+                List<FormattedCharSequence> lines = this.font.split(
+                        Component.literal(check.required() ? "\u2716 " : "\u25B2 ").append(check.text()), inner);
+                if (used + lines.size() > MAX_CHECK_LINES) {
+                    break;
+                }
+                for (FormattedCharSequence line : lines) {
+                    texts.add(new Text(PAD, cursor, line, check.required() ? 0xFFFF5555 : 0xFFFFFF55));
+                    cursor += 10;
+                }
+                used += lines.size();
+                shown++;
+            }
+            if (shown < checks.size()) {
+                text(PAD, cursor, Component.translatable("conquest.gui.checks_more", checks.size() - shown), COLOR_TEXT_FAINT);
+                cursor += 10;
+            }
+        }
+        cursor += 4;
+
+        addRoundButton(cursor);
+        cursor += 24;
+
+        List<String> presets = info.presets();
+        text(PAD, cursor, Component.translatable("conquest.gui.presets"), COLOR_TEXT_DIM);
+        int first = scrollList(presets.size(), MAX_PRESET_ROWS);
+        hint(cursor, first, MAX_PRESET_ROWS, presets.size());
+        cursor += 10;
+        for (int i = first; i < Math.min(presets.size(), first + MAX_PRESET_ROWS); i++) {
+            String preset = presets.get(i);
+            text(PAD, cursor + 3, Component.literal(preset), COLOR_TEXT);
+            add(confirmButton(Component.translatable("conquest.gui.preset_load"), "conquest preset load " + preset,
+                    panelLeft + panelWidth - PAD - 90, 70, 14), cursor);
+            String remove = "conquest preset remove " + preset;
+            // "?" rather than the "press again" text, which doesn't fit this small button.
+            add(new FlatButton(Component.literal(remove.equals(armedCommand) ? "?" : "x"),
+                    b -> confirm(remove), panelLeft + panelWidth - PAD - 16, 0, 16, 14), cursor);
+            cursor += 15;
+        }
+
+        presetNameBox = nameBox("conquest.gui.preset_name", presetNameBox == null ? "" : presetNameBox.getValue(), 32, inner - 74);
+        add(presetNameBox, cursor);
+        boolean armed = ("conquest preset save " + presetNameBox.getValue()).equals(armedCommand);
+        add(new FlatButton(Component.translatable(armed ? "conquest.gui.confirm" : "conquest.gui.preset_save"), b -> {
+            String name = presetNameBox.getValue();
+            if (name.isEmpty()) {
+                return;
+            }
+            // Only overwriting an existing preset needs the second press.
+            if (ConquestClientData.getAdminInfo().presets().contains(name)) {
+                confirm("conquest preset save " + name);
+            } else {
+                command("conquest preset save " + name);
+            }
+        }, panelLeft + panelWidth - PAD - 70, 0, 70, 16), cursor);
+        return cursor + 16;
+    }
+
+    /** Every online player with their team, and buttons to move them. */
+    private int buildPlayersTab(int cursor) {
+        List<AdminInfoPacket.PlayerInfo> players = ConquestClientData.getAdminInfo().players();
+        text(PAD, cursor, Component.translatable("conquest.gui.player_counts",
+                players.stream().filter(p -> p.team() == Team.A).count(),
+                players.stream().filter(p -> p.team() == Team.B).count(),
+                players.stream().filter(p -> p.team() == Team.NEUTRAL).count()), COLOR_TEXT_DIM);
+        int first = scrollList(players.size(), MAX_PLAYER_ROWS);
+        hint(cursor, first, MAX_PLAYER_ROWS, players.size());
+        cursor += 12;
+
+        int buttonsX = panelWidth - PAD - 114;
+        for (int i = first; i < Math.min(players.size(), first + MAX_PLAYER_ROWS); i++) {
+            AdminInfoPacket.PlayerInfo player = players.get(i);
+            Component name = Component.literal(player.name()).withStyle(player.team().color());
+            text(PAD, cursor + 2, name, COLOR_TEXT);
+            Component team = player.team() == Team.NEUTRAL
+                    ? Component.translatable("conquest.gui.unassigned") : player.team().display();
+            int teamX = PAD + this.font.width(name) + 6;
+            if (teamX + this.font.width(team) + 4 <= buttonsX) {
+                text(teamX, cursor + 2, team, COLOR_TEXT_FAINT);
+            }
+            addJoin(player, Team.A, Component.literal("A"), buttonsX, cursor, 18);
+            addJoin(player, Team.B, Component.literal("B"), buttonsX + 20, cursor, 18);
+            addJoin(player, Team.SPECTATOR, Component.translatable("conquest.gui.team_spectator"), buttonsX + 40, cursor, 36);
+            addJoin(player, Team.WAITING, Component.translatable("conquest.gui.team_waiting"), buttonsX + 78, cursor, 36);
+            cursor += 13;
+        }
+        cursor += 4;
+
+        add(confirmButton(Component.translatable("conquest.gui.shuffle"), "conquest team shuffle",
+                panelLeft + PAD, panelWidth - 2 * PAD, 18), cursor);
+        return cursor + 18;
+    }
+
+    private void addJoin(AdminInfoPacket.PlayerInfo player, Team team, Component label, int x, int y, int w) {
+        Button button = new FlatButton(label, b -> command("conquest team join " + team.key() + " " + player.name()),
+                panelLeft + x, 0, w, 12);
+        button.active = player.team() != team;
+        add(button, y);
+    }
+
+    /** Text box limited to what a brigadier word argument accepts. */
+    private EditBox nameBox(String labelKey, String value, int maxLength, int w) {
+        EditBox box = new EditBox(this.font, panelLeft + PAD, 0, w, 16, Component.translatable(labelKey));
+        box.setMaxLength(maxLength);
+        box.setFilter(text -> text.matches("[0-9A-Za-z_.+-]*"));
+        box.setValue(value);
+        return box;
+    }
+
+    private Button confirmButton(Component label, String command, int x, int w, int h) {
+        Component shown = command.equals(armedCommand) ? Component.translatable("conquest.gui.confirm") : label;
+        return new FlatButton(shown, b -> confirm(command), x, 0, w, h);
+    }
+
+    /** First press arms, second press sends. */
+    private void confirm(String command) {
+        if (command.equals(armedCommand)) {
+            command(command);
+        } else {
+            armedCommand = command;
+            rebuild();
+        }
+    }
+
+    /** Clamps the shared list offset to this list and returns it. */
+    private int scrollList(int total, int visibleRows) {
+        listMax = Math.max(0, total - visibleRows);
+        listScroll = clamp(listScroll, 0, listMax);
+        return listScroll;
+    }
+
+    private void hint(int y, int offset, int visibleRows, int total) {
+        hintY = y;
+        hintOffset = offset;
+        hintRows = visibleRows;
+        hintTotal = total;
+    }
+
+    private void text(int x, int y, Component text, int color) {
+        texts.add(new Text(x, y, text.getVisualOrderText(), color));
+    }
+
+    private void add(AbstractWidget widget, int relY) {
+        placeAt(widget, relY);
+        addRenderableWidget(widget);
     }
 
     private void placeAt(AbstractWidget widget, int relY) {
@@ -450,11 +797,16 @@ public class ConquestScreen extends Screen {
         if (minecraft != null && minecraft.player != null) {
             minecraft.player.connection.sendCommand(command);
         }
+        if (armedCommand != null) {
+            armedCommand = null;
+            rebuild();
+        }
     }
 
     /**
      * Scrolls whichever of the active tab's overflowing lists the cursor is over: points/squad
-     * on STATUS, sectors on SECTORS. Points/sectors/joinable-squads reposition per-row buttons, so
+     * on STATUS, sectors on SECTORS; AREAS/READY/PLAYERS have one list each, scrolled from
+     * anywhere over the panel. Points/sectors/joinable-squads reposition per-row buttons, so
      * those call {@link #rebuild()}; your own squad's member list is plain text with no widgets,
      * so its offset alone is enough. Gated by activeTab (not just Y-bounds) since a previous tab's
      * cached row positions could otherwise be accidentally hit-tested against the current tab's
@@ -514,6 +866,10 @@ public class ConquestScreen extends Screen {
                 rebuild();
                 return true;
             }
+        } else if (activeTab != Tab.SETUP && listMax > 0 && localY >= 0 && localY < panelHeight) {
+            listScroll = clamp(listScroll + step, 0, listMax);
+            rebuild();
+            return true;
         }
 
         return super.mouseScrolled(mouseX, mouseY, delta);
@@ -536,8 +892,13 @@ public class ConquestScreen extends Screen {
         } else if (activeTab == Tab.SETUP) {
             graphics.drawString(this.font, Component.literal(DEFAULT_POINT).withStyle(ChatFormatting.GRAY),
                     l + PAD, t + adminY, COLOR_TEXT_DIM);
-        } else {
+        } else if (activeTab == Tab.SECTORS) {
             renderSectorsTab(graphics, l, t, r);
+        } else {
+            for (Text text : texts) {
+                graphics.drawString(this.font, text.text(), l + text.x(), t + text.y(), text.color());
+            }
+            drawScrollHint(graphics, r, t + hintY, hintOffset, hintRows, hintTotal);
         }
 
         super.render(graphics, mouseX, mouseY, partialTick);
@@ -675,7 +1036,12 @@ public class ConquestScreen extends Screen {
             for (int row = 0; row < rows; row++) {
                 int number = sectorNumbersOrdered.get(offset + row);
                 List<String> names = sectorPoints.getOrDefault(number, List.of());
-                MutableComponent line = Component.literal(number + ": ").withStyle(ChatFormatting.GRAY)
+                Sector.Role role = sectorRoles.getOrDefault(number, Sector.Role.NORMAL);
+                MutableComponent line = Component.literal(String.valueOf(number)).withStyle(ChatFormatting.GRAY);
+                if (role != Sector.Role.NORMAL) {
+                    line.append(" [").append(Component.translatable("conquest.sector.role." + role.key())).append("]");
+                }
+                line.append(": ")
                         .append(Component.literal(String.join(", ", names)).withStyle(ChatFormatting.WHITE));
                 graphics.drawString(this.font, line, l + PAD, t + sectorY + 12 + row * 12, COLOR_TEXT);
             }
