@@ -24,6 +24,8 @@ public final class ClientPacketHandler {
             new ResourceLocation(SquadTpConquest.MODID, "kill"));
     private static final SoundEvent HEADSHOT_SOUND = SoundEvent.createVariableRangeEvent(
             new ResourceLocation(SquadTpConquest.MODID, "kill_headshot"));
+    private static final SoundEvent CAPTURE_SOUND = SoundEvent.createVariableRangeEvent(
+            new ResourceLocation(SquadTpConquest.MODID, "capture"));
 
     public static void handleSync(ConquestSyncPacket msg) {
         ConquestClientData.apply(msg.points(), msg.ticketsA(), msg.ticketsB(), msg.active(), msg.state(),
@@ -84,6 +86,9 @@ public final class ClientPacketHandler {
             }
             default -> {
                 ConquestClientData.addScorePopup(msg);
+                if (msg.kind() == NoticePacket.Kind.CAPTURE && ClientConfig.CAPTURE_SOUND.get()) {
+                    play(CAPTURE_SOUND, 1.0f, 1.0f);
+                }
                 if (ClientConfig.KILL_SOUND.get()) {
                     switch (msg.kind()) {
                         case KILL -> play(KILL_SOUND, 1.0f, 1.0f);

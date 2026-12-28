@@ -33,13 +33,14 @@ public class ConquestClientConfigScreen extends Screen {
 
     @Override
     protected void init() {
-        panelH = 34 + ROW * 4 + 8;
+        panelH = 34 + ROW * 5 + 8;
         left = (width - W) / 2;
         top = (height - panelH) / 2;
         toggle("holdToOpenScoreboard", ClientConfig.HOLD_TO_OPEN_SCOREBOARD, 0);
         toggle("showZoneParticles", ClientConfig.SHOW_ZONE_PARTICLES, 1);
         toggle("killSound", ClientConfig.KILL_SOUND, 2);
-        addRenderableWidget(new FlatButton(CommonComponents.GUI_DONE, b -> onClose(), left + 10, top + 34 + ROW * 3, W - 20, 20));
+        toggle("captureSound", ClientConfig.CAPTURE_SOUND, 3);
+        addRenderableWidget(new FlatButton(CommonComponents.GUI_DONE, b -> onClose(), left + 10, top + 34 + ROW * 4, W - 20, 20));
     }
 
     private void toggle(String key, ForgeConfigSpec.BooleanValue value, int row) {

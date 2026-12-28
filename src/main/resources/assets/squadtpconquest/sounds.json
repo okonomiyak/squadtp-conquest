@@ -2,6 +2,9 @@
   "kill": {
     "sounds": ["squadtpconquest:kill"]
   },
+  "capture": {
+    "sounds": [{"name": "squadtpconquest:capture", "volume": 0.4}]
+  },
   "kill_headshot": {
     "sounds": ["squadtpconquest:kill_headshot"]
   }

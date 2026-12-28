@@ -313,6 +313,7 @@
   "conquest.config.holdToOpenScoreboard": "Hold to open scoreboard",
   "conquest.config.showZoneParticles": "Show zone particles",
   "conquest.config.killSound": "Kill sound",
+  "conquest.config.captureSound": "Capture sound",
   "conquest.config.header": "=== Conquest Config ===",
   "conquest.config.unknown_key": "Unknown config key: %s (use /conquest config list)",
   "conquest.config.invalid_value": "Invalid value \"%s\" for %s",

@@ -313,6 +313,7 @@
   "conquest.config.holdToOpenScoreboard": "長押しでスコアボードを開く",
   "conquest.config.showZoneParticles": "拠点・エリアのパーティクル表示",
   "conquest.config.killSound": "キル音",
+  "conquest.config.captureSound": "拠点占領音",
   "conquest.config.header": "=== コンクエスト設定 ===",
   "conquest.config.unknown_key": "不明な設定キー: %s (/conquest config list で一覧表示)",
   "conquest.config.invalid_value": "\"%s\"は%sに対して不正な値です",
