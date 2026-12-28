@@ -2,7 +2,6 @@ package uk.iwaservice.squadtpconquest.conquest;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Vec3i;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -22,16 +21,12 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
-import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
-import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
@@ -88,8 +83,9 @@ public class ConquestManager extends SavedData {
     private final LinkedHashMap<String, SpawnZone> spawnZones = new LinkedHashMap<>();
     /** Block registry names terrain destruction never destroys, in addition to Config.INDESTRUCTIBLE_BLOCKS. */
     private final LinkedHashSet<String> protectedBlocks = new LinkedHashSet<>();
-    /** Named scorestreak-style rewards (score cost -> item), keyed by name. */
-    private final LinkedHashMap<String, CallIn> callIns = new LinkedHashMap<>();
+    private final CallIns callIns = new CallIns(this);
+    private final BattleTerrain terrain = new BattleTerrain(this);
+    private final TrainingRange range = new TrainingRange(this);
     /** Player UUID -> assigned team (players absent from the map are NEUTRAL). */
     private final Map<UUID, Team> playerTeams = new HashMap<>();
     /** Snapshot of {@link #playerTeams} taken at the last {@link #endRound}, so the scoreboard's
@@ -219,103 +215,12 @@ public class ConquestManager extends SavedData {
     private BlockPos boundaryPos1;
     @Nullable
     private BlockPos boundaryPos2;
-    /**
-     * The terrain preservation area (地形保存区域): an optional box that, when both corners are
-     * set, overrides the boundary/sector areas as the region the terrain snapshot covers. Has no
-     * effect on combat (out-of-bounds, spawns).
-     */
-    @Nullable
-    private ResourceKey<Level> terrainDim;
-    @Nullable
-    private BlockPos terrainPos1;
-    @Nullable
-    private BlockPos terrainPos2;
     /** Transient: continuous seconds each player has spent outside the boundary. */
     private final Map<UUID, Integer> boundaryOutsideSeconds = new HashMap<>();
     /** Transient: tick count each player's spot key is next usable at (see {@link #spotPlayer}). */
     private final Map<UUID, Integer> spotCooldownUntilTick = new HashMap<>();
-    /** Transient: running UAV call-ins (see {@link #useCallIn}); cleared when a round (re)starts or ends. */
-    private final List<ActiveUav> activeUavs = new ArrayList<>();
-    // ponytail: fixed 2s sweep interval, make it configurable if anyone asks
-    private static final int UAV_PULSE_TICKS = 40;
-
-    private static final class ActiveUav {
-        final UUID owner;
-        final String ownerName;
-        final ResourceKey<Level> dimension;
-        final BlockPos center;
-        final int radius;
-        final int endTick;
-        /** The owner's side at activation (squad number in Squad Deathmatch), so a later team change doesn't affect the UAV. */
-        final Team ownerTeam;
-        @Nullable
-        final Integer ownerSquad;
-        int nextPulseTick;
-
-        ActiveUav(UUID owner, String ownerName, ResourceKey<Level> dimension, BlockPos center, int radius,
-                  int endTick, int nextPulseTick, Team ownerTeam, @Nullable Integer ownerSquad) {
-            this.ownerTeam = ownerTeam;
-            this.ownerSquad = ownerSquad;
-            this.owner = owner;
-            this.ownerName = ownerName;
-            this.dimension = dimension;
-            this.center = center;
-            this.radius = radius;
-            this.endTick = endTick;
-            this.nextPulseTick = nextPulseTick;
-        }
-    }
-
     /** Transient: tick count each player's pin key is next usable at (see {@link #placePin}). */
     private final Map<UUID, Integer> pinCooldownUntilTick = new HashMap<>();
-
-    /**
-     * Transient: a whole-region snapshot of the battlefield boundary (see {@link #getBoundaryMin})
-     * taken at round start and pasted back at round end, so terrain always resets regardless of
-     * what damaged it (not saved to NBT — a round-scoped snapshot has no meaning across restarts).
-     * Null whenever no boundary is set, or no round has captured one yet.
-     */
-    @Nullable
-    private StructureTemplate terrainSnapshot;
-    @Nullable
-    private ResourceKey<Level> terrainSnapshotDim;
-    @Nullable
-    private BlockPos terrainSnapshotOrigin;
-    /** Seconds until a manually-triggered {@code /conquest boundary restore} actually pastes back; 0 = none pending. */
-    private int pendingTerrainRestoreSeconds;
-
-    /**
-     * The training range: a single axis-aligned box, independent of the match (round state,
-     * game mode, tickets). Anyone can join {@link Team#RANGE} to be teleported into it; both
-     * corners must be set (and share rangeDim) to be active.
-     */
-    @Nullable
-    private ResourceKey<Level> rangeDim;
-    @Nullable
-    private BlockPos rangePos1;
-    @Nullable
-    private BlockPos rangePos2;
-    /** Optional explicit spawn point; falls back to the area's box center (see {@link #teleportIntoRange}) if unset. */
-    @Nullable
-    private ResourceKey<Level> rangeSpawnDim;
-    @Nullable
-    private BlockPos rangeSpawnPos;
-    /**
-     * Transient: the range's clean-state snapshot, taken by {@link #setRange} and pasted back
-     * every {@code rangeResetIntervalSeconds} (see {@link #tickRange}) — not saved to NBT, so a
-     * restart re-captures the (by-then already-in-use) area fresh on the next tick instead of
-     * silently never resetting again.
-     */
-    @Nullable
-    private StructureTemplate rangeSnapshot;
-    @Nullable
-    private ResourceKey<Level> rangeSnapshotDim;
-    @Nullable
-    private BlockPos rangeSnapshotOrigin;
-    /** Transient: seconds until the next automatic range reset. Not persisted. */
-    private int rangeResetSecondsRemaining = Config.RANGE_RESET_INTERVAL_SECONDS.get();
-    /** Seconds until a manually-triggered {@code /conquest range reset} actually pastes back; 0 = none pending. */
-    private int pendingRangeResetSeconds;
 
     /** Transient: seconds since the last ticket bleed. */
     private int bleedCounter;
@@ -913,7 +818,7 @@ public class ConquestManager extends SavedData {
                 <= (double) point.getRadius() * point.getRadius();
     }
 
-    private PlayerScore scoreOf(UUID player) {
+    PlayerScore scoreOf(UUID player) {
         return scores.computeIfAbsent(player, k -> new PlayerScore());
     }
 
@@ -947,145 +852,18 @@ public class ConquestManager extends SavedData {
         return totalScore(player) - scoreOf(player).spent;
     }
 
-    // --- call-ins (scorestreak-style rewards: spend available score for an item) ---
+    // --- parts kept in their own classes ---
 
-    public Collection<CallIn> getCallIns() {
-        return callIns.values();
+    public CallIns callIns() {
+        return callIns;
     }
 
-    @Nullable
-    public CallIn getCallIn(String name) {
-        return callIns.get(name);
+    public BattleTerrain terrain() {
+        return terrain;
     }
 
-    /** Adds/replaces a named call-in. */
-    public void addCallIn(String name, int scoreCost, ResourceLocation itemId, int count) {
-        callIns.put(name, new CallIn(name, scoreCost, itemId, count));
-        setDirty();
-    }
-
-    /** Adds/replaces a named UAV call-in (spyglass icon, radius 0 = whole dimension). */
-    public void addUavCallIn(String name, int scoreCost, int seconds, int radius) {
-        callIns.put(name, new CallIn(name, scoreCost, new ResourceLocation("minecraft:spyglass"), 1, seconds, radius));
-        setDirty();
-    }
-
-    /** Removes a call-in. False if no call-in has that name. */
-    public boolean removeCallIn(String name) {
-        if (callIns.remove(name) == null) {
-            return false;
-        }
-        setDirty();
-        return true;
-    }
-
-    /** Outcome of a /conquest callin use attempt. */
-    public enum UseCallInResult { OK, NOT_FOUND, NOT_ACTIVE, INSUFFICIENT_SCORE, UNKNOWN_ITEM, NOT_COMBATANT }
-
-    /**
-     * Spends {@link CallIn#getScoreCost()} from the player's {@link #availableScore} and gives
-     * them the item (dropped at their feet if the inventory is full), if they have enough and a
-     * round is running.
-     */
-    public UseCallInResult useCallIn(ServerPlayer player, String name) {
-        if (state != RoundState.IN_PROGRESS) {
-            return UseCallInResult.NOT_ACTIVE;
-        }
-        CallIn callIn = callIns.get(name);
-        if (callIn == null) {
-            return UseCallInResult.NOT_FOUND;
-        }
-        if (availableScore(player.getUUID()) < callIn.getScoreCost()) {
-            return UseCallInResult.INSUFFICIENT_SCORE;
-        }
-        if (callIn.isUav()) {
-            UUID id = player.getUUID();
-            if (!teamOf(id).isCombatant() || (mode == GameMode.SQUAD_DM && sdmSquadOf(id) == null)) {
-                return UseCallInResult.NOT_COMBATANT;
-            }
-            scoreOf(player.getUUID()).spent += callIn.getScoreCost();
-            setDirty();
-            startUav(player, callIn);
-            return UseCallInResult.OK;
-        }
-        Item item = ForgeRegistries.ITEMS.getValue(callIn.getItemId());
-        if (item == null) {
-            return UseCallInResult.UNKNOWN_ITEM;
-        }
-        scoreOf(player.getUUID()).spent += callIn.getScoreCost();
-        setDirty();
-        ItemStack stack = new ItemStack(item, callIn.getCount());
-        player.getInventory().add(stack);
-        if (!stack.isEmpty()) {
-            player.drop(stack, false);
-        }
-        return UseCallInResult.OK;
-    }
-
-    private void startUav(ServerPlayer player, CallIn callIn) {
-        MinecraftServer server = player.server;
-        int now = server.getTickCount();
-        ActiveUav uav = new ActiveUav(player.getUUID(), player.getGameProfile().getName(), player.level().dimension(),
-                player.blockPosition(), callIn.getUavRadius(), now + callIn.getUavSeconds() * 20, now,
-                teamOf(player.getUUID()), sdmSquadOf(player.getUUID()));
-        activeUavs.add(uav);
-        Component started = Component.translatable("conquest.msg.uav_started", uav.ownerName, callIn.getUavSeconds());
-        Component enemy = Component.translatable("conquest.msg.uav_enemy").withStyle(ChatFormatting.RED);
-        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
-            if (onUavSide(uav, p.getUUID())) {
-                p.sendSystemMessage(started);
-            } else if (teamOf(p.getUUID()).isCombatant()) {
-                p.sendSystemMessage(enemy);
-            }
-        }
-        pulseUav(server, uav);
-        uav.nextPulseTick = now + UAV_PULSE_TICKS;
-    }
-
-    /** Called every server tick: sweeps each running UAV every {@link #UAV_PULSE_TICKS} and drops expired ones. */
-    public void tickUav(MinecraftServer server) {
-        if (activeUavs.isEmpty()) {
-            return;
-        }
-        if (state != RoundState.IN_PROGRESS) {
-            activeUavs.clear();
-            return;
-        }
-        int now = server.getTickCount();
-        activeUavs.removeIf(u -> now >= u.endTick);
-        for (ActiveUav uav : activeUavs) {
-            if (now >= uav.nextPulseTick) {
-                pulseUav(server, uav);
-                uav.nextPulseTick = now + UAV_PULSE_TICKS;
-            }
-        }
-    }
-
-    /** {@link #sameSide} against the side the UAV's owner had at activation instead of their live one. */
-    private boolean onUavSide(ActiveUav uav, UUID player) {
-        if (mode == GameMode.SQUAD_DM) {
-            return uav.ownerSquad != null && uav.ownerSquad.equals(sdmSquadOf(player));
-        }
-        return teamOf(player) == uav.ownerTeam;
-    }
-
-    /** Spots every valid enemy (same targets as {@code /conquest spot}) inside the UAV's reach for the owner's side. */
-    private void pulseUav(MinecraftServer server, ActiveUav uav) {
-        long r2 = (long) uav.radius * uav.radius;
-        for (ServerPlayer target : server.getPlayerList().getPlayers()) {
-            if (!target.isAlive() || !teamOf(target.getUUID()).isCombatant() || onUavSide(uav, target.getUUID())
-                    || !target.level().dimension().equals(uav.dimension)
-                    || (uav.radius > 0 && target.blockPosition().distSqr(uav.center) > r2)) {
-                continue;
-            }
-            SpotPacket packet = new SpotPacket(target.getUUID(), target.getGameProfile().getName(),
-                    uav.dimension.location(), target.blockPosition(), 50);
-            for (ServerPlayer viewer : server.getPlayerList().getPlayers()) {
-                if (onUavSide(uav, viewer.getUUID())) {
-                    NetworkHandler.send(viewer, packet);
-                }
-            }
-        }
+    public TrainingRange range() {
+        return range;
     }
 
     // --- setup operations (commands) ---
@@ -1132,7 +910,7 @@ public class ConquestManager extends SavedData {
                 leaveSquadIfAny(player);
             }
             if (team == Team.RANGE) {
-                teleportIntoRange(player);
+                range.teleportIntoRange(player);
             }
             if (team == Team.SPECTATOR) {
                 player.setGameMode(GameType.SPECTATOR);
@@ -1725,7 +1503,7 @@ public class ConquestManager extends SavedData {
     /**
      * Defines/relocates the battlefield boundary as the box between two corners, and immediately
      * captures its current contents as the clean state {@code /conquest boundary restore} pastes
-     * back — same rule as the training range's {@link #setRange}, so the restore always reverts to
+     * back — same rule as the training range's {@link TrainingRange#setRange}, so the restore always reverts to
      * the terrain as it was when the boundary was defined, not to whatever state the last round
      * happened to leave it in.
      */
@@ -1734,8 +1512,8 @@ public class ConquestManager extends SavedData {
         boundaryPos1 = pos1.immutable();
         boundaryPos2 = pos2.immutable();
         setDirty();
-        if (!hasTerrainArea()) {
-            captureTerrainSnapshot(level.getServer());
+        if (!terrain.hasTerrainArea()) {
+            terrain.captureTerrainSnapshot(level.getServer());
         }
     }
 
@@ -1757,8 +1535,8 @@ public class ConquestManager extends SavedData {
             boundaryPos2 = pos.immutable();
         }
         setDirty();
-        if (boundaryPos1 != null && boundaryPos2 != null && !hasTerrainArea()) {
-            captureTerrainSnapshot(level.getServer());
+        if (boundaryPos1 != null && boundaryPos2 != null && !terrain.hasTerrainArea()) {
+            terrain.captureTerrainSnapshot(level.getServer());
         }
     }
 
@@ -1801,322 +1579,6 @@ public class ConquestManager extends SavedData {
         BlockPos min = new BlockPos(Math.min(boundaryPos1.getX(), boundaryPos2.getX()), Math.min(boundaryPos1.getY(), boundaryPos2.getY()), Math.min(boundaryPos1.getZ(), boundaryPos2.getZ()));
         BlockPos max = new BlockPos(Math.max(boundaryPos1.getX(), boundaryPos2.getX()), Math.max(boundaryPos1.getY(), boundaryPos2.getY()), Math.max(boundaryPos1.getZ(), boundaryPos2.getZ()));
         return new BlockPos[]{min, max};
-    }
-
-    // --- terrain preservation area (optional box overriding the snapshot region) ---
-
-    /** Defines the terrain area as the box between two corners and re-captures the snapshot. */
-    public void setTerrain(ServerLevel level, BlockPos pos1, BlockPos pos2) {
-        terrainDim = level.dimension();
-        terrainPos1 = pos1.immutable();
-        terrainPos2 = pos2.immutable();
-        setDirty();
-        captureTerrainSnapshot(level.getServer());
-    }
-
-    /** One corner of the terrain area; active (and snapshotted) once both are set. Dimension switch resets both. */
-    public void setTerrainCorner(ServerLevel level, boolean corner1, BlockPos pos) {
-        ResourceKey<Level> dim = level.dimension();
-        if (terrainDim != null && !terrainDim.equals(dim)) {
-            terrainPos1 = null;
-            terrainPos2 = null;
-        }
-        terrainDim = dim;
-        if (corner1) {
-            terrainPos1 = pos.immutable();
-        } else {
-            terrainPos2 = pos.immutable();
-        }
-        setDirty();
-        if (terrainPos1 != null && terrainPos2 != null) {
-            captureTerrainSnapshot(level.getServer());
-        }
-    }
-
-    /** Clears the terrain area (snapshot falls back to boundary/sectors, so it is re-captured). False if neither corner was set. */
-    public boolean removeTerrain(MinecraftServer server) {
-        if (terrainPos1 == null && terrainPos2 == null) {
-            return false;
-        }
-        terrainDim = null;
-        terrainPos1 = null;
-        terrainPos2 = null;
-        setDirty();
-        captureTerrainSnapshot(server);
-        return true;
-    }
-
-    @Nullable
-    public ResourceKey<Level> getTerrainDim() {
-        return terrainDim;
-    }
-
-    /** Lower corner of the terrain area's box; null unless both corners are set. */
-    @Nullable
-    public BlockPos getTerrainMin() {
-        BlockPos[] bounds = terrainBounds();
-        return bounds == null ? null : bounds[0];
-    }
-
-    /** Upper corner of the terrain area's box; null unless both corners are set. */
-    @Nullable
-    public BlockPos getTerrainMax() {
-        BlockPos[] bounds = terrainBounds();
-        return bounds == null ? null : bounds[1];
-    }
-
-    private boolean hasTerrainArea() {
-        return terrainDim != null && terrainPos1 != null && terrainPos2 != null;
-    }
-
-    @Nullable
-    private BlockPos[] terrainBounds() {
-        if (terrainPos1 == null || terrainPos2 == null) {
-            return null;
-        }
-        BlockPos min = new BlockPos(Math.min(terrainPos1.getX(), terrainPos2.getX()), Math.min(terrainPos1.getY(), terrainPos2.getY()), Math.min(terrainPos1.getZ(), terrainPos2.getZ()));
-        BlockPos max = new BlockPos(Math.max(terrainPos1.getX(), terrainPos2.getX()), Math.max(terrainPos1.getY(), terrainPos2.getY()), Math.max(terrainPos1.getZ(), terrainPos2.getZ()));
-        return new BlockPos[]{min, max};
-    }
-
-    // --- training range (single global box; independent of round/match state) ---
-
-    /**
-     * Defines/relocates the training range as the box between two corners, and immediately
-     * captures its current contents as the clean state every automatic reset pastes back (see
-     * {@link #tickRange}).
-     */
-    public void setRange(ServerLevel level, BlockPos pos1, BlockPos pos2) {
-        rangeDim = level.dimension();
-        rangePos1 = pos1.immutable();
-        rangePos2 = pos2.immutable();
-        setDirty();
-        captureRangeSnapshot(level.getServer());
-    }
-
-    /**
-     * Sets one corner of the range to the given position, leaving the other corner untouched (the
-     * range only becomes active, and gets a fresh snapshot, once both are set). Switching
-     * dimension resets both corners first, same rule as the battlefield boundary's corner1/corner2.
-     */
-    public void setRangeCorner(ServerLevel level, boolean corner1, BlockPos pos) {
-        ResourceKey<Level> dim = level.dimension();
-        if (rangeDim != null && !rangeDim.equals(dim)) {
-            rangePos1 = null;
-            rangePos2 = null;
-        }
-        rangeDim = dim;
-        if (corner1) {
-            rangePos1 = pos.immutable();
-        } else {
-            rangePos2 = pos.immutable();
-        }
-        setDirty();
-        if (rangePos1 != null && rangePos2 != null) {
-            captureRangeSnapshot(level.getServer());
-        }
-    }
-
-    /** Clears the training range and its snapshot. False if neither corner was set. */
-    public boolean removeRange() {
-        if (rangePos1 == null && rangePos2 == null) {
-            return false;
-        }
-        rangeDim = null;
-        rangePos1 = null;
-        rangePos2 = null;
-        rangeSnapshot = null;
-        rangeSnapshotDim = null;
-        rangeSnapshotOrigin = null;
-        setDirty();
-        return true;
-    }
-
-    /** Sets an explicit spawn point for the range, overriding the default box-center teleport. */
-    public void setRangeSpawn(ServerLevel level, BlockPos pos) {
-        rangeSpawnDim = level.dimension();
-        rangeSpawnPos = pos.immutable();
-        setDirty();
-    }
-
-    /** Clears the explicit range spawn point (falls back to the box center). False if none was set. */
-    public boolean removeRangeSpawn() {
-        if (rangeSpawnPos == null) {
-            return false;
-        }
-        rangeSpawnDim = null;
-        rangeSpawnPos = null;
-        setDirty();
-        return true;
-    }
-
-    @Nullable
-    public ResourceKey<Level> getRangeSpawnDim() {
-        return rangeSpawnDim;
-    }
-
-    @Nullable
-    public BlockPos getRangeSpawnPos() {
-        return rangeSpawnPos;
-    }
-
-    @Nullable
-    public ResourceKey<Level> getRangeDim() {
-        return rangeDim;
-    }
-
-    /** Lower corner of the range's box; null unless both corners are set. */
-    @Nullable
-    public BlockPos getRangeMin() {
-        BlockPos[] bounds = rangeBounds();
-        return bounds == null ? null : bounds[0];
-    }
-
-    /** Upper corner of the range's box; null unless both corners are set. */
-    @Nullable
-    public BlockPos getRangeMax() {
-        BlockPos[] bounds = rangeBounds();
-        return bounds == null ? null : bounds[1];
-    }
-
-    public int getRangeResetSecondsRemaining() {
-        return rangeResetSecondsRemaining;
-    }
-
-    @Nullable
-    private BlockPos[] rangeBounds() {
-        if (rangePos1 == null || rangePos2 == null) {
-            return null;
-        }
-        BlockPos min = new BlockPos(Math.min(rangePos1.getX(), rangePos2.getX()), Math.min(rangePos1.getY(), rangePos2.getY()), Math.min(rangePos1.getZ(), rangePos2.getZ()));
-        BlockPos max = new BlockPos(Math.max(rangePos1.getX(), rangePos2.getX()), Math.max(rangePos1.getY(), rangePos2.getY()), Math.max(rangePos1.getZ(), rangePos2.getZ()));
-        return new BlockPos[]{min, max};
-    }
-
-    /** Takes a whole-region snapshot of the current range area, for {@link #restoreRangeSnapshot} to paste back. */
-    private void captureRangeSnapshot(MinecraftServer server) {
-        BlockPos min = getRangeMin();
-        BlockPos max = getRangeMax();
-        if (rangeDim == null || min == null || max == null) {
-            return;
-        }
-        ServerLevel level = server.getLevel(rangeDim);
-        if (level == null) {
-            return;
-        }
-        Vec3i size = new Vec3i(max.getX() - min.getX() + 1, max.getY() - min.getY() + 1, max.getZ() - min.getZ() + 1);
-        StructureTemplate template = new StructureTemplate();
-        template.fillFromWorld(level, min, size, false, null);
-        rangeSnapshot = template;
-        rangeSnapshotDim = rangeDim;
-        rangeSnapshotOrigin = min.immutable();
-    }
-
-    /**
-     * Pastes back the range's clean-state snapshot and teleports/heals every online range-team
-     * player back into the area. False (no-op) if no snapshot is held — e.g. no range area set,
-     * or the snapshot was lost to a server restart (it isn't persisted; {@link #tickRange}
-     * re-captures one automatically once the area is set again).
-     */
-    private boolean restoreRangeSnapshot(MinecraftServer server) {
-        if (rangeSnapshot == null || rangeSnapshotDim == null || rangeSnapshotOrigin == null) {
-            return false;
-        }
-        ServerLevel level = server.getLevel(rangeSnapshotDim);
-        if (level != null) {
-            rangeSnapshot.placeInWorld(level, rangeSnapshotOrigin, rangeSnapshotOrigin,
-                    new StructurePlaceSettings().setIgnoreEntities(true).setKnownShape(true), level.getRandom(), 3);
-        }
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            if (teamOf(player.getUUID()) == Team.RANGE) {
-                teleportIntoRange(player);
-                player.setHealth(player.getMaxHealth());
-            }
-        }
-        return true;
-    }
-
-    /**
-     * OP escape hatch (`/conquest range reset`) to trigger the automatic reset early. Broadcasts a
-     * warning immediately, then actually pastes back the terrain (and teleports/heals whoever's in
-     * the range) {@code terrainRestoreDelaySeconds} later — see {@link #tickRange}. False if no
-     * snapshot is held.
-     */
-    public boolean resetRangeNow(MinecraftServer server) {
-        if (rangeSnapshot == null || rangeSnapshotDim == null || rangeSnapshotOrigin == null) {
-            return false;
-        }
-        pendingRangeResetSeconds = Config.TERRAIN_RESTORE_DELAY_SECONDS.get();
-        if (pendingRangeResetSeconds <= 0) {
-            restoreRangeSnapshot(server);
-            rangeResetSecondsRemaining = Config.RANGE_RESET_INTERVAL_SECONDS.get();
-        } else {
-            broadcast(server, Component.translatable("conquest.msg.range_reset_warning", pendingRangeResetSeconds)
-                    .withStyle(ChatFormatting.YELLOW));
-        }
-        return true;
-    }
-
-    /**
-     * Teleports a player into the training range: the explicit spawn point
-     * ({@link #setRangeSpawn}) if one is set, otherwise a safe spot at the middle of the range
-     * area. No-op if neither is available. Also equips their classloadout, if any (see
-     * {@link ClassLoadoutCompat}) — every call site here is a direct teleport of an already-alive
-     * player (join, respawn-into-range, periodic/manual reset), none of which fire classloadout's
-     * own on-death-respawn auto-equip hook, same reasoning as {@link #teleportToSpawns}.
-     */
-    void teleportIntoRange(ServerPlayer player) {
-        ResourceKey<Level> dim;
-        BlockPos target;
-        if (rangeSpawnDim != null && rangeSpawnPos != null) {
-            dim = rangeSpawnDim;
-            target = rangeSpawnPos;
-        } else {
-            BlockPos min = getRangeMin();
-            BlockPos max = getRangeMax();
-            if (rangeDim == null || min == null || max == null) {
-                return;
-            }
-            dim = rangeDim;
-            target = new BlockPos((min.getX() + max.getX()) / 2, max.getY(), (min.getZ() + max.getZ()) / 2);
-        }
-        ServerLevel level = player.server.getLevel(dim);
-        if (level == null) {
-            return;
-        }
-        BlockPos safe = TeleportHelper.findSafeSpot(level, target);
-        player.teleportTo(level, safe.getX() + 0.5, safe.getY(), safe.getZ() + 0.5,
-                Set.of(), player.getYRot(), player.getXRot());
-        ClassLoadoutCompat.equip(player);
-    }
-
-    /**
-     * Once per second, unconditionally (independent of round state — see {@link #tickSecond}):
-     * counts down to the next automatic range reset, and separately to any pending manual reset
-     * from {@link #resetRangeNow}. Self-heals a missing snapshot (e.g. after a server restart,
-     * since it isn't persisted) by capturing one from the area's current state instead of
-     * restoring anything, so resets keep working without an admin re-running
-     * {@code /conquest range set}. No-op if no range area is set.
-     */
-    private void tickRange(MinecraftServer server) {
-        if (rangeDim == null || rangePos1 == null || rangePos2 == null) {
-            return;
-        }
-        if (rangeSnapshot == null) {
-            captureRangeSnapshot(server);
-            rangeResetSecondsRemaining = Config.RANGE_RESET_INTERVAL_SECONDS.get();
-            pendingRangeResetSeconds = 0;
-            return;
-        }
-        if (pendingRangeResetSeconds > 0 && --pendingRangeResetSeconds <= 0) {
-            restoreRangeSnapshot(server);
-            rangeResetSecondsRemaining = Config.RANGE_RESET_INTERVAL_SECONDS.get();
-            return;
-        }
-        if (--rangeResetSecondsRemaining <= 0) {
-            restoreRangeSnapshot(server);
-            rangeResetSecondsRemaining = Config.RANGE_RESET_INTERVAL_SECONDS.get();
-        }
     }
 
     /**
@@ -2294,131 +1756,6 @@ public class ConquestManager extends SavedData {
         return protectedBlocks;
     }
 
-    /** dim+box the terrain snapshot should cover; see {@link #resolveSnapshotRegion}. */
-    private record SnapshotRegion(ResourceKey<Level> dim, BlockPos min, BlockPos max) {}
-
-    /**
-     * The terrain area if fully set; else the global battlefield boundary if set; otherwise (breakthrough only) the union of every
-     * sector's combat area, so a breakthrough map that skips the global boundary in favor of
-     * per-sector areas still gets its terrain snapshotted/restored. Sectors whose combat area is
-     * in a different dimension than the first one found are ignored (a snapshot can't span
-     * dimensions). Null if none is available.
-     */
-    @Nullable
-    private SnapshotRegion resolveSnapshotRegion() {
-        if (hasTerrainArea()) {
-            return new SnapshotRegion(terrainDim, getTerrainMin(), getTerrainMax());
-        }
-        if (boundaryDim != null) {
-            BlockPos min = getBoundaryMin();
-            BlockPos max = getBoundaryMax();
-            if (min != null && max != null) {
-                return new SnapshotRegion(boundaryDim, min, max);
-            }
-        }
-        if (mode != GameMode.BREAKTHROUGH) {
-            return null;
-        }
-        ResourceKey<Level> dim = null;
-        BlockPos min = null;
-        BlockPos max = null;
-        for (Sector sector : sectors.values()) {
-            ResourceKey<Level> sectorDim = sector.getCombatAreaDim();
-            BlockPos sectorMin = sector.getCombatAreaMin();
-            BlockPos sectorMax = sector.getCombatAreaMax();
-            if (sectorDim == null || sectorMin == null || sectorMax == null) {
-                continue;
-            }
-            if (dim == null) {
-                dim = sectorDim;
-            } else if (!dim.equals(sectorDim)) {
-                continue;
-            }
-            min = min == null ? sectorMin : new BlockPos(Math.min(min.getX(), sectorMin.getX()),
-                    Math.min(min.getY(), sectorMin.getY()), Math.min(min.getZ(), sectorMin.getZ()));
-            max = max == null ? sectorMax : new BlockPos(Math.max(max.getX(), sectorMax.getX()),
-                    Math.max(max.getY(), sectorMax.getY()), Math.max(max.getZ(), sectorMax.getZ()));
-        }
-        return dim == null ? null : new SnapshotRegion(dim, min, max);
-    }
-
-    /**
-     * Takes a whole-region snapshot of {@link #resolveSnapshotRegion} for later restoration by
-     * {@link #restoreTerrainSnapshot}. No-op (leaves {@link #terrainSnapshot} null) if terrain
-     * destruction is disabled or no region is available — automatic terrain reset is opt-in via
-     * {@code /conquest terrain set} / {@code boundary set} (or, in breakthrough, {@code /conquest sector <n> area}).
-     */
-    private void captureTerrainSnapshot(MinecraftServer server) {
-        terrainSnapshot = null;
-        terrainSnapshotDim = null;
-        terrainSnapshotOrigin = null;
-        if (!Config.TERRAIN_DESTRUCTION_ENABLED.get()) {
-            return;
-        }
-        SnapshotRegion region = resolveSnapshotRegion();
-        if (region == null) {
-            return;
-        }
-        ServerLevel level = server.getLevel(region.dim());
-        if (level == null) {
-            return;
-        }
-        BlockPos min = region.min();
-        BlockPos max = region.max();
-        Vec3i size = new Vec3i(max.getX() - min.getX() + 1, max.getY() - min.getY() + 1, max.getZ() - min.getZ() + 1);
-        StructureTemplate template = new StructureTemplate();
-        template.fillFromWorld(level, min, size, false, null);
-        terrainSnapshot = template;
-        terrainSnapshotDim = region.dim();
-        terrainSnapshotOrigin = min.immutable();
-    }
-
-    /**
-     * Manually schedules the current terrain snapshot to be pasted back, e.g. after
-     * {@code /conquest stop} — which, unlike {@link #endRound}, deliberately skips the automatic
-     * restore so admins can inspect the damage first. Broadcasts a warning immediately, then
-     * actually pastes back {@code terrainRestoreDelaySeconds} later (see {@link #tickSecond}),
-     * giving players time to clear the area. Repeatable any number of times (the snapshot isn't
-     * consumed — break it, restore it, break it again, as many times as needed for testing); it's
-     * only replaced by a fresh one when the boundary (or a sector combat area) is redefined via
-     * {@link #setTerrain}/{@link #setBoundary} (and corner variants), not merely by starting another round — so
-     * repeated rounds always revert to the same original baseline instead of drifting round to
-     * round. Returns false if no snapshot is held (never captured, or no boundary/sector combat
-     * area was set to capture from).
-     */
-    public boolean restoreTerrain(MinecraftServer server) {
-        if (terrainSnapshot == null) {
-            return false;
-        }
-        pendingTerrainRestoreSeconds = Config.TERRAIN_RESTORE_DELAY_SECONDS.get();
-        if (pendingTerrainRestoreSeconds <= 0) {
-            restoreTerrainSnapshot(server);
-        } else {
-            broadcast(server, Component.translatable("conquest.msg.terrain_restore_warning", pendingTerrainRestoreSeconds)
-                    .withStyle(ChatFormatting.YELLOW));
-        }
-        return true;
-    }
-
-    /** Once per second, unconditionally: pastes back the terrain if a manual restore is pending. */
-    private void tickPendingTerrainRestore(MinecraftServer server) {
-        if (pendingTerrainRestoreSeconds > 0 && --pendingTerrainRestoreSeconds <= 0) {
-            restoreTerrainSnapshot(server);
-        }
-    }
-
-    /** Pastes back the snapshot taken by {@link #captureTerrainSnapshot}, if any, undoing all terrain changes since. */
-    private void restoreTerrainSnapshot(MinecraftServer server) {
-        if (terrainSnapshot == null || terrainSnapshotDim == null || terrainSnapshotOrigin == null) {
-            return;
-        }
-        ServerLevel level = server.getLevel(terrainSnapshotDim);
-        if (level != null) {
-            terrainSnapshot.placeInWorld(level, terrainSnapshotOrigin, terrainSnapshotOrigin,
-                    new StructurePlaceSettings().setIgnoreEntities(true).setKnownShape(true), level.getRandom(), 3);
-        }
-    }
-
     // --- map presets (named, reusable point/spawn/mode layouts) ---
 
     public Collection<String> getPresetNames() {
@@ -2445,8 +1782,7 @@ public class ConquestManager extends SavedData {
                 ? new MapPreset.ZoneBox(zoneBDim, zoneBPos1, zoneBPos2) : null;
         MapPreset.ZoneBox boundaryBox = boundaryDim != null && boundaryPos1 != null && boundaryPos2 != null
                 ? new MapPreset.ZoneBox(boundaryDim, boundaryPos1, boundaryPos2) : null;
-        MapPreset.ZoneBox terrainBox = hasTerrainArea()
-                ? new MapPreset.ZoneBox(terrainDim, terrainPos1, terrainPos2) : null;
+        MapPreset.ZoneBox terrainBox = terrain.toPreset();
         presets.put(name, new MapPreset(name, mode, layout, spawnADim, spawnAPos, spawnBDim, spawnBPos,
                 spawnA2Dim, spawnA2Pos, spawnB2Dim, spawnB2Pos,
                 zoneABox, zoneBBox, boundaryBox, terrainBox, new ArrayList<>(protectZones.values()),
@@ -2508,10 +1844,6 @@ public class ConquestManager extends SavedData {
         boundaryDim = boundaryBox != null ? boundaryBox.dimension() : null;
         boundaryPos1 = boundaryBox != null ? boundaryBox.pos1() : null;
         boundaryPos2 = boundaryBox != null ? boundaryBox.pos2() : null;
-        MapPreset.ZoneBox terrainBox = preset.getTerrain();
-        terrainDim = terrainBox != null ? terrainBox.dimension() : null;
-        terrainPos1 = terrainBox != null ? terrainBox.pos1() : null;
-        terrainPos2 = terrainBox != null ? terrainBox.pos2() : null;
         protectZones.clear();
         for (ProtectZone zone : preset.getProtectZones()) {
             protectZones.put(zone.getName(), zone);
@@ -2523,13 +1855,8 @@ public class ConquestManager extends SavedData {
         protectedBlocks.clear();
         protectedBlocks.addAll(preset.getProtectedBlocks());
 
-        // Invalidate any snapshot taken under the previous boundary/sectors - it may no longer even
-        // cover this preset's area. start()'s own fallback (terrainSnapshot == null) then takes a
-        // fresh one of the current terrain the next time a round starts, instead of restoring
-        // whatever stale region the last preset/session had captured.
-        terrainSnapshot = null;
-        terrainSnapshotDim = null;
-        terrainSnapshotOrigin = null;
+        // After the boundary/sectors above, since it drops the snapshot taken under the previous ones.
+        terrain.applyPreset(preset.getTerrain());
 
         setDirty();
         return LoadPresetResult.OK;
@@ -2626,9 +1953,7 @@ public class ConquestManager extends SavedData {
         // so restores always revert to that baseline rather than drifting round to round. Only
         // capture here as a fallback: sector-only setups that never call setBoundary, or a snapshot
         // lost to a server restart (it isn't persisted, same as the range's).
-        if (terrainSnapshot == null) {
-            captureTerrainSnapshot(server);
-        }
+        terrain.captureIfMissing(server);
 
         if (mode == GameMode.CONQUEST || mode == GameMode.BREAKTHROUGH || mode == GameMode.KOTH) {
             for (CapturePoint point : points.values()) {
@@ -2652,7 +1977,7 @@ public class ConquestManager extends SavedData {
         zoneIntrusionSeconds.clear();
         boundaryOutsideSeconds.clear();
         spotCooldownUntilTick.clear();
-        activeUavs.clear();
+        callIns.clearUavs();
         pinCooldownUntilTick.clear();
         sectorAreaGraceSecondsRemaining = 0;
         retreatSecondsRemaining = 0;
@@ -3747,8 +3072,8 @@ public class ConquestManager extends SavedData {
      * data at any time.
      */
     public void tickSecond(MinecraftServer server) {
-        tickRange(server);
-        tickPendingTerrainRestore(server);
+        range.tickRange(server);
+        terrain.tickPendingTerrainRestore(server);
 
         Map<String, PointOccupancy> occupancyByPoint = new HashMap<>();
 
@@ -3918,10 +3243,10 @@ public class ConquestManager extends SavedData {
         if (getBoundaryMin() != null) {
             areasSet.add("boundary");
         }
-        if (hasTerrainArea()) {
+        if (terrain.hasTerrainArea()) {
             areasSet.add("terrain");
         }
-        if (getRangeMin() != null) {
+        if (range.getRangeMin() != null) {
             areasSet.add("range");
         }
         int zone = 1;
@@ -4057,7 +3382,7 @@ public class ConquestManager extends SavedData {
             // Where the defenders fall back to, and where the attackers can't go yet.
             addBox(boxes, next.getCombatAreaDim(), next.getCombatAreaMin(), next.getCombatAreaMax(), defenderTeam().zoneRgb(), true);
         }
-        addBox(boxes, getTerrainDim(), getTerrainMin(), getTerrainMax(), TERRAIN_ZONE_RGB);
+        addBox(boxes, terrain.getTerrainDim(), terrain.getTerrainMin(), terrain.getTerrainMax(), TERRAIN_ZONE_RGB);
         for (Team team : new Team[]{Team.A, Team.B}) {
             ResourceKey<Level> dim = getTeamBeaconDim(team);
             BlockPos pos = getTeamBeaconPos(team);
@@ -4065,7 +3390,7 @@ public class ConquestManager extends SavedData {
                 rings.add(new ConquestZonesPacket.Ring(dim.location(), pos, BEACON_VISUAL_RADIUS, team.zoneRgb()));
             }
         }
-        addBox(boxes, getRangeDim(), getRangeMin(), getRangeMax(), Team.RANGE.zoneRgb());
+        addBox(boxes, range.getRangeDim(), range.getRangeMin(), range.getRangeMax(), Team.RANGE.zoneRgb());
         return new ConquestZonesPacket(boxes, rings);
     }
 
@@ -4212,7 +3537,7 @@ public class ConquestManager extends SavedData {
         announceMvp(server);
         awardClassloadoutPoints(server, onWinningSide);
         teleportToGatherPoint(server);
-        restoreTerrainSnapshot(server);
+        terrain.restoreTerrainSnapshot(server);
 
         // No per-participant filtering is exposed by squadtp's public API, so this resolves
         // downed/revive state server-wide rather than just for this round's players. Uses
@@ -4316,7 +3641,7 @@ public class ConquestManager extends SavedData {
     public void onRespawn(ServerPlayer player) {
         if (teamOf(player.getUUID()) == Team.RANGE) {
             applyMaxHealth(player, Team.RANGE);
-            teleportIntoRange(player);
+            range.teleportIntoRange(player);
             return;
         }
         if (state != RoundState.IN_PROGRESS) {
@@ -4396,7 +3721,7 @@ public class ConquestManager extends SavedData {
                     point.getDimension().location(), point.getPos()));
         }
         List<ConquestSyncPacket.CallInStatus> callInStatuses = new ArrayList<>();
-        for (CallIn callIn : callIns.values()) {
+        for (CallIn callIn : callIns.getCallIns()) {
             callInStatuses.add(new ConquestSyncPacket.CallInStatus(
                     callIn.getName(), callIn.getScoreCost(), callIn.getItemId(), callIn.getCount(), callIn.getUavSeconds()));
         }
@@ -4489,7 +3814,7 @@ public class ConquestManager extends SavedData {
         return buildSyncPacket(viewer, occupancyByPoint, buildSdmSquadStatuses(server), true);
     }
 
-    private static void broadcast(MinecraftServer server, Component message) {
+    static void broadcast(MinecraftServer server, Component message) {
         server.getPlayerList().broadcastSystemMessage(message, false);
     }
 
@@ -4621,28 +3946,8 @@ public class ConquestManager extends SavedData {
                 manager.boundaryPos2 = NbtUtils.readBlockPos(tag.getCompound("BoundaryPos2"));
             }
         }
-        if (tag.contains("TerrainDim")) {
-            manager.terrainDim = ResourceKey.create(Registries.DIMENSION, new ResourceLocation(tag.getString("TerrainDim")));
-            if (tag.contains("TerrainPos1")) {
-                manager.terrainPos1 = NbtUtils.readBlockPos(tag.getCompound("TerrainPos1"));
-            }
-            if (tag.contains("TerrainPos2")) {
-                manager.terrainPos2 = NbtUtils.readBlockPos(tag.getCompound("TerrainPos2"));
-            }
-        }
-        if (tag.contains("RangeDim")) {
-            manager.rangeDim = ResourceKey.create(Registries.DIMENSION, new ResourceLocation(tag.getString("RangeDim")));
-            if (tag.contains("RangePos1")) {
-                manager.rangePos1 = NbtUtils.readBlockPos(tag.getCompound("RangePos1"));
-            }
-            if (tag.contains("RangePos2")) {
-                manager.rangePos2 = NbtUtils.readBlockPos(tag.getCompound("RangePos2"));
-            }
-        }
-        if (tag.contains("RangeSpawnDim")) {
-            manager.rangeSpawnDim = ResourceKey.create(Registries.DIMENSION, new ResourceLocation(tag.getString("RangeSpawnDim")));
-            manager.rangeSpawnPos = NbtUtils.readBlockPos(tag.getCompound("RangeSpawnPos"));
-        }
+        manager.terrain.load(tag);
+        manager.range.load(tag);
         ListTag scoreList = tag.getList("Scores", Tag.TAG_COMPOUND);
         for (int i = 0; i < scoreList.size(); i++) {
             CompoundTag s = scoreList.getCompound(i);
@@ -4694,11 +3999,7 @@ public class ConquestManager extends SavedData {
         for (int i = 0; i < protectedBlockList.size(); i++) {
             manager.protectedBlocks.add(protectedBlockList.getString(i));
         }
-        ListTag callInList = tag.getList("CallIns", Tag.TAG_COMPOUND);
-        for (int i = 0; i < callInList.size(); i++) {
-            CallIn callIn = CallIn.load(callInList.getCompound(i));
-            manager.callIns.put(callIn.getName(), callIn);
-        }
+        manager.callIns.load(tag);
         manager.attackerTeam = tag.contains("AttackerTeam") ? Team.valueOf(tag.getString("AttackerTeam")) : Team.A;
         manager.activeSectorNumber = tag.getInt("ActiveSectorNumber");
         manager.attackerTickets = tag.getInt("AttackerTickets");
@@ -4814,28 +4115,8 @@ public class ConquestManager extends SavedData {
                 tag.put("BoundaryPos2", NbtUtils.writeBlockPos(boundaryPos2));
             }
         }
-        if (terrainDim != null) {
-            tag.putString("TerrainDim", terrainDim.location().toString());
-            if (terrainPos1 != null) {
-                tag.put("TerrainPos1", NbtUtils.writeBlockPos(terrainPos1));
-            }
-            if (terrainPos2 != null) {
-                tag.put("TerrainPos2", NbtUtils.writeBlockPos(terrainPos2));
-            }
-        }
-        if (rangeDim != null) {
-            tag.putString("RangeDim", rangeDim.location().toString());
-            if (rangePos1 != null) {
-                tag.put("RangePos1", NbtUtils.writeBlockPos(rangePos1));
-            }
-            if (rangePos2 != null) {
-                tag.put("RangePos2", NbtUtils.writeBlockPos(rangePos2));
-            }
-        }
-        if (rangeSpawnDim != null && rangeSpawnPos != null) {
-            tag.putString("RangeSpawnDim", rangeSpawnDim.location().toString());
-            tag.put("RangeSpawnPos", NbtUtils.writeBlockPos(rangeSpawnPos));
-        }
+        terrain.save(tag);
+        range.save(tag);
         ListTag scoreList = new ListTag();
         for (Map.Entry<UUID, PlayerScore> e : scores.entrySet()) {
             CompoundTag s = new CompoundTag();
@@ -4890,11 +4171,7 @@ public class ConquestManager extends SavedData {
             protectedBlockList.add(StringTag.valueOf(id));
         }
         tag.put("ProtectedBlocks", protectedBlockList);
-        ListTag callInList = new ListTag();
-        for (CallIn callIn : callIns.values()) {
-            callInList.add(callIn.save());
-        }
-        tag.put("CallIns", callInList);
+        callIns.save(tag);
         tag.putString("AttackerTeam", attackerTeam.name());
         tag.putInt("ActiveSectorNumber", activeSectorNumber);
         tag.putInt("AttackerTickets", attackerTickets);

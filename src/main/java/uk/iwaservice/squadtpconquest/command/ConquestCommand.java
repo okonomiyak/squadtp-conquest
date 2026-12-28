@@ -25,6 +25,7 @@ import uk.iwaservice.squadtp.squad.Squad;
 import uk.iwaservice.squadtp.squad.SquadManager;
 import uk.iwaservice.squadtpconquest.Config;
 import uk.iwaservice.squadtpconquest.conquest.CallIn;
+import uk.iwaservice.squadtpconquest.conquest.CallIns;
 import uk.iwaservice.squadtpconquest.conquest.CapturePoint;
 import uk.iwaservice.squadtpconquest.conquest.ConquestManager;
 import uk.iwaservice.squadtpconquest.conquest.GameMode;
@@ -147,7 +148,7 @@ public final class ConquestCommand {
 
     private static final com.mojang.brigadier.suggestion.SuggestionProvider<CommandSourceStack> CALLIN_NAMES =
             (ctx, builder) -> SharedSuggestionProvider.suggest(
-                    ConquestManager.get(ctx.getSource().getServer()).getCallIns().stream()
+                    ConquestManager.get(ctx.getSource().getServer()).callIns().getCallIns().stream()
                             .map(CallIn::getName), builder);
 
     private static final com.mojang.brigadier.suggestion.SuggestionProvider<CommandSourceStack> SECTOR_NUMBERS =
@@ -1057,7 +1058,7 @@ public final class ConquestCommand {
 
     /** Manually restores the current terrain snapshot, e.g. after a mid-round {@code /conquest stop}. */
     private static int boundaryRestore(CommandContext<CommandSourceStack> ctx) {
-        if (!ConquestManager.get(ctx.getSource().getServer()).restoreTerrain(ctx.getSource().getServer())) {
+        if (!ConquestManager.get(ctx.getSource().getServer()).terrain().restoreTerrain(ctx.getSource().getServer())) {
             return fail(ctx, Component.translatable("conquest.msg.no_terrain_snapshot"));
         }
         ctx.getSource().sendSuccess(() -> Component.translatable("conquest.msg.terrain_restored"), true);
@@ -1080,7 +1081,7 @@ public final class ConquestCommand {
         BlockPos pos1 = BlockPosArgument.getBlockPos(ctx, "pos1");
         BlockPos pos2 = BlockPosArgument.getBlockPos(ctx, "pos2");
         ConquestManager.get(ctx.getSource().getServer())
-                .setTerrain(ctx.getSource().getLevel(), pos1, pos2);
+                .terrain().setTerrain(ctx.getSource().getLevel(), pos1, pos2);
         ctx.getSource().sendSuccess(() ->
                 Component.translatable("conquest.msg.terrain_set",
                         pos1.toShortString(), pos2.toShortString()), true);
@@ -1095,7 +1096,7 @@ public final class ConquestCommand {
             return fail(ctx, Component.translatable("conquest.msg.wand_no_selection"));
         }
         ConquestManager.get(ctx.getSource().getServer())
-                .setTerrain(player.serverLevel(), selection[0], selection[1]);
+                .terrain().setTerrain(player.serverLevel(), selection[0], selection[1]);
         ctx.getSource().sendSuccess(() ->
                 Component.translatable("conquest.msg.terrain_set",
                         selection[0].toShortString(), selection[1].toShortString()), true);
@@ -1105,14 +1106,14 @@ public final class ConquestCommand {
     private static int setTerrainCorner(CommandContext<CommandSourceStack> ctx, boolean corner1) throws CommandSyntaxException {
         ServerPlayer player = ctx.getSource().getPlayerOrException();
         ConquestManager.get(ctx.getSource().getServer())
-                .setTerrainCorner(player.serverLevel(), corner1, player.blockPosition());
+                .terrain().setTerrainCorner(player.serverLevel(), corner1, player.blockPosition());
         ctx.getSource().sendSuccess(() -> Component.translatable(
                 corner1 ? "conquest.msg.terrain_corner1_set" : "conquest.msg.terrain_corner2_set"), true);
         return 1;
     }
 
     private static int removeTerrain(CommandContext<CommandSourceStack> ctx) {
-        if (!ConquestManager.get(ctx.getSource().getServer()).removeTerrain(ctx.getSource().getServer())) {
+        if (!ConquestManager.get(ctx.getSource().getServer()).terrain().removeTerrain(ctx.getSource().getServer())) {
             return fail(ctx, Component.translatable("conquest.msg.no_terrain_area"));
         }
         ctx.getSource().sendSuccess(() -> Component.translatable("conquest.msg.terrain_removed"), true);
@@ -1121,12 +1122,12 @@ public final class ConquestCommand {
 
     private static int terrainList(CommandContext<CommandSourceStack> ctx) {
         ConquestManager manager = ConquestManager.get(ctx.getSource().getServer());
-        BlockPos min = manager.getTerrainMin();
-        BlockPos max = manager.getTerrainMax();
+        BlockPos min = manager.terrain().getTerrainMin();
+        BlockPos max = manager.terrain().getTerrainMax();
         if (min == null || max == null) {
             return fail(ctx, Component.translatable("conquest.msg.no_terrain_area"));
         }
-        String dim = manager.getTerrainDim().location().toString();
+        String dim = manager.terrain().getTerrainDim().location().toString();
         ctx.getSource().sendSuccess(() ->
                 Component.translatable("conquest.status.terrain", dim,
                         min.toShortString(), max.toShortString()), false);
@@ -1137,7 +1138,7 @@ public final class ConquestCommand {
         BlockPos pos1 = BlockPosArgument.getBlockPos(ctx, "pos1");
         BlockPos pos2 = BlockPosArgument.getBlockPos(ctx, "pos2");
         ConquestManager.get(ctx.getSource().getServer())
-                .setRange(ctx.getSource().getLevel(), pos1, pos2);
+                .range().setRange(ctx.getSource().getLevel(), pos1, pos2);
         ctx.getSource().sendSuccess(() ->
                 Component.translatable("conquest.msg.range_set",
                         pos1.toShortString(), pos2.toShortString()), true);
@@ -1152,7 +1153,7 @@ public final class ConquestCommand {
             return fail(ctx, Component.translatable("conquest.msg.wand_no_selection"));
         }
         ConquestManager.get(ctx.getSource().getServer())
-                .setRange(player.serverLevel(), selection[0], selection[1]);
+                .range().setRange(player.serverLevel(), selection[0], selection[1]);
         ctx.getSource().sendSuccess(() ->
                 Component.translatable("conquest.msg.range_set",
                         selection[0].toShortString(), selection[1].toShortString()), true);
@@ -1162,14 +1163,14 @@ public final class ConquestCommand {
     private static int setRangeCorner(CommandContext<CommandSourceStack> ctx, boolean corner1) throws CommandSyntaxException {
         ServerPlayer player = ctx.getSource().getPlayerOrException();
         ConquestManager.get(ctx.getSource().getServer())
-                .setRangeCorner(player.serverLevel(), corner1, player.blockPosition());
+                .range().setRangeCorner(player.serverLevel(), corner1, player.blockPosition());
         ctx.getSource().sendSuccess(() -> Component.translatable(
                 corner1 ? "conquest.msg.range_corner1_set" : "conquest.msg.range_corner2_set"), true);
         return 1;
     }
 
     private static int removeRange(CommandContext<CommandSourceStack> ctx) {
-        if (!ConquestManager.get(ctx.getSource().getServer()).removeRange()) {
+        if (!ConquestManager.get(ctx.getSource().getServer()).range().removeRange()) {
             return fail(ctx, Component.translatable("conquest.msg.no_range"));
         }
         ctx.getSource().sendSuccess(() -> Component.translatable("conquest.msg.range_removed"), true);
@@ -1179,13 +1180,13 @@ public final class ConquestCommand {
     private static int setRangeSpawn(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         ServerPlayer player = ctx.getSource().getPlayerOrException();
         ConquestManager.get(ctx.getSource().getServer())
-                .setRangeSpawn(player.serverLevel(), player.blockPosition());
+                .range().setRangeSpawn(player.serverLevel(), player.blockPosition());
         ctx.getSource().sendSuccess(() -> Component.translatable("conquest.msg.range_spawn_set"), true);
         return 1;
     }
 
     private static int removeRangeSpawn(CommandContext<CommandSourceStack> ctx) {
-        if (!ConquestManager.get(ctx.getSource().getServer()).removeRangeSpawn()) {
+        if (!ConquestManager.get(ctx.getSource().getServer()).range().removeRangeSpawn()) {
             return fail(ctx, Component.translatable("conquest.msg.no_range_spawn"));
         }
         ctx.getSource().sendSuccess(() -> Component.translatable("conquest.msg.range_spawn_removed"), true);
@@ -1194,7 +1195,7 @@ public final class ConquestCommand {
 
     /** Manually triggers the training range's automatic reset (terrain restore + teleport/heal) right now. */
     private static int rangeReset(CommandContext<CommandSourceStack> ctx) {
-        if (!ConquestManager.get(ctx.getSource().getServer()).resetRangeNow(ctx.getSource().getServer())) {
+        if (!ConquestManager.get(ctx.getSource().getServer()).range().resetRangeNow(ctx.getSource().getServer())) {
             return fail(ctx, Component.translatable("conquest.msg.no_range"));
         }
         ctx.getSource().sendSuccess(() -> Component.translatable("conquest.msg.range_reset"), true);
@@ -1203,14 +1204,14 @@ public final class ConquestCommand {
 
     private static int rangeList(CommandContext<CommandSourceStack> ctx) {
         ConquestManager manager = ConquestManager.get(ctx.getSource().getServer());
-        BlockPos min = manager.getRangeMin();
-        BlockPos max = manager.getRangeMax();
+        BlockPos min = manager.range().getRangeMin();
+        BlockPos max = manager.range().getRangeMax();
         if (min == null || max == null) {
             return fail(ctx, Component.translatable("conquest.msg.no_range"));
         }
         ctx.getSource().sendSuccess(() ->
                 Component.translatable("conquest.status.range", min.toShortString(), max.toShortString(),
-                        manager.getRangeResetSecondsRemaining()), false);
+                        manager.range().getRangeResetSecondsRemaining()), false);
         return 1;
     }
 
@@ -1221,7 +1222,7 @@ public final class ConquestCommand {
         if (!ForgeRegistries.ITEMS.containsKey(itemId)) {
             return fail(ctx, Component.translatable("conquest.msg.unknown_item", itemId.toString()));
         }
-        ConquestManager.get(ctx.getSource().getServer()).addCallIn(name, cost, itemId, count);
+        ConquestManager.get(ctx.getSource().getServer()).callIns().addCallIn(name, cost, itemId, count);
         ctx.getSource().sendSuccess(() ->
                 Component.translatable("conquest.msg.callin_added", name, cost, count, itemId.toString()), true);
         return 1;
@@ -1231,7 +1232,7 @@ public final class ConquestCommand {
         String name = StringArgumentType.getString(ctx, "name");
         int cost = IntegerArgumentType.getInteger(ctx, "cost");
         int seconds = IntegerArgumentType.getInteger(ctx, "seconds");
-        ConquestManager.get(ctx.getSource().getServer()).addUavCallIn(name, cost, seconds, radius);
+        ConquestManager.get(ctx.getSource().getServer()).callIns().addUavCallIn(name, cost, seconds, radius);
         ctx.getSource().sendSuccess(() ->
                 Component.translatable("conquest.msg.callin_uav_added", name, cost, seconds, radius), true);
         return 1;
@@ -1239,7 +1240,7 @@ public final class ConquestCommand {
 
     private static int callInRemove(CommandContext<CommandSourceStack> ctx) {
         String name = StringArgumentType.getString(ctx, "name");
-        if (!ConquestManager.get(ctx.getSource().getServer()).removeCallIn(name)) {
+        if (!ConquestManager.get(ctx.getSource().getServer()).callIns().removeCallIn(name)) {
             return fail(ctx, Component.translatable("conquest.msg.callin_not_found", name));
         }
         ctx.getSource().sendSuccess(() -> Component.translatable("conquest.msg.callin_removed", name), true);
@@ -1248,11 +1249,11 @@ public final class ConquestCommand {
 
     private static int callInList(CommandContext<CommandSourceStack> ctx) {
         ConquestManager manager = ConquestManager.get(ctx.getSource().getServer());
-        if (manager.getCallIns().isEmpty()) {
+        if (manager.callIns().getCallIns().isEmpty()) {
             return fail(ctx, Component.translatable("conquest.msg.no_callin"));
         }
         MutableComponent msg = Component.translatable("conquest.msg.callin_list_header").withStyle(ChatFormatting.GOLD);
-        for (CallIn callIn : manager.getCallIns()) {
+        for (CallIn callIn : manager.callIns().getCallIns()) {
             msg.append("\n").append(callIn.isUav()
                     ? Component.translatable("conquest.status.callin_uav", callIn.getName(), callIn.getScoreCost(),
                             callIn.getUavSeconds(), callIn.getUavRadius() == 0
@@ -1269,10 +1270,10 @@ public final class ConquestCommand {
         ServerPlayer player = ctx.getSource().getPlayerOrException();
         String name = StringArgumentType.getString(ctx, "name");
         ConquestManager manager = ConquestManager.get(ctx.getSource().getServer());
-        ConquestManager.UseCallInResult result = manager.useCallIn(player, name);
+        CallIns.UseCallInResult result = manager.callIns().useCallIn(player, name);
         return switch (result) {
             case OK -> {
-                CallIn callIn = manager.getCallIn(name);
+                CallIn callIn = manager.callIns().getCallIn(name);
                 int cost = callIn == null ? 0 : callIn.getScoreCost();
                 ctx.getSource().sendSuccess(() -> Component.translatable("conquest.msg.callin_used", name, cost), true);
                 yield 1;
@@ -1548,7 +1549,7 @@ public final class ConquestCommand {
             msg.append("\n").append(Component.translatable("conquest.status.squad", members));
         }
 
-        if (!manager.getCallIns().isEmpty()) {
+        if (!manager.callIns().getCallIns().isEmpty()) {
             msg.append("\n").append(Component.translatable("conquest.status.available_score",
                     manager.availableScore(player.getUUID())).withStyle(ChatFormatting.GRAY));
         }
