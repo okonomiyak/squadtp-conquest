@@ -339,6 +339,7 @@
   "squadtpconquest.configuration.holdToOpenScoreboard": "長押しでスコアボードを開く",
   "squadtpconquest.configuration.showZoneParticles": "拠点・エリアのパーティクル表示",
   "squadtpconquest.configuration.killSound": "キル音",
+  "squadtpconquest.configuration.captureSound": "拠点占領音",
   "squadtpconquest.configuration.section.squadtpconquest.client.toml": "Squad TP Conquest(クライアント)",
   "squadtpconquest.configuration.section.squadtpconquest.client.toml.title": "クライアント設定",
   "squadtpconquest.configuration.gui": "クライアント設定"
