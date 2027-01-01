@@ -71,6 +71,7 @@ public final class Config {
     public static final ForgeConfigSpec.IntValue MAX_BLOCKS_PER_EXPLOSION;
     public static final ForgeConfigSpec.IntValue CLASSLOADOUT_POINTS_WIN;
     public static final ForgeConfigSpec.IntValue CLASSLOADOUT_POINTS_LOSE;
+    public static final ForgeConfigSpec.BooleanValue MATCH_EXPORT_ENABLED;
 
     static {
         ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
@@ -344,6 +345,13 @@ public final class Config {
                 .comment("Same as classloadoutPointsWin, but for the losing team - and for every online combatant",
                         "on a draw or an admin-forced /conquest stop, since neither has a winning side.")
                 .defineInRange("classloadoutPointsLose", 50, 0, 1000000);
+        b.pop();
+
+        b.push("export");
+        MATCH_EXPORT_ENABLED = b
+                .comment("If true, every finished round (not /conquest stop) is written as a JSON file to",
+                        "squadtpconquest/matches/ in the server folder, for the Discord bot or other tools.")
+                .define("matchExportEnabled", false);
         b.pop();
 
         SPEC = b.build();

@@ -70,6 +70,7 @@ public final class ConquestCommand {
         CONFIG_KEYS.put("resultDisplaySeconds", intEntry(Config.RESULT_DISPLAY_SECONDS));
         CONFIG_KEYS.put("endOnTeamEmpty", boolEntry(Config.END_ON_TEAM_EMPTY));
         CONFIG_KEYS.put("autoResetAfterResult", boolEntry(Config.AUTO_RESET_AFTER_RESULT));
+        CONFIG_KEYS.put("matchExportEnabled", boolEntry(Config.MATCH_EXPORT_ENABLED));
         CONFIG_KEYS.put("ticketCostPerRespawn", intEntry(Config.TICKET_COST_PER_RESPAWN));
         CONFIG_KEYS.put("lockTeamChangeDuringRound", boolEntry(Config.LOCK_TEAM_CHANGE_DURING_ROUND));
         CONFIG_KEYS.put("teamJoinRequiresOp", boolEntry(Config.TEAM_JOIN_REQUIRES_OP));

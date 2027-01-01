@@ -636,6 +636,14 @@ false`)のメンバーが個別に`waiting`へ移動しても、分隊からは�
 
 すべてクライアント側で既存のスコアボードのデータから集計している(サーバー側の追加集計なし)。
 
+## 試合結果の出力とDiscord投稿
+
+`matchExportEnabled`(既定false)をtrueにすると、試合が終わるたびに結果と戦績のJSONがサーバーフォルダの
+`squadtpconquest/matches/`に1試合1ファイルで書き出される(`/conquest stop`による強制終了では出ない)。
+`/conquest config set matchExportEnabled true`でゲーム内から有効にできる。
+
+このファイルを読んでDiscordに投稿するbotが[`discord-bot/`](discord-bot/README.md)にある。
+
 ## 味方の設置物ラベル
 
 SuperbWarfareの設置物(クレイモア・C4・地雷・EDD)のうち、**味方**が設置したものには、24ブロック以内で
@@ -828,9 +836,12 @@ OPが`/conquest callin add <名前> <必要スコア> <アイテムID> [個数]`
   実行してから実際に地形が復元されるまでの秒数。実行した瞬間にチャットへ警告が流れる(0で警告なし
   即時復元)。自動実行(ラウンド終了時・演習場の定期リセット)には影響しない
 
+`export`セクション:
+- `matchExportEnabled`(既定false) — [試合結果の出力](#試合結果の出力とdiscord投稿)を有効にする
+
 これらは`/conquest config set <key> <value>`でゲーム内から再起動なしに変更できる
 (TOMLにも自動で永続化される)。ただし対応しているのは元々の`conquest`/`scoreboard`セクションの
-一部数値・真偽値項目、および`breakthrough`セクションの`ticketsPerSectorCapture`・
+一部数値・真偽値項目、`matchExportEnabled`、および`breakthrough`セクションの`ticketsPerSectorCapture`・
 `sectorRetreatSeconds`・`retreatKillTickets`のみ
 (`ConquestCommand.CONFIG_KEYS`に明示登録されたキーだけ)で、`breakthrough`の残り
 (`attackerTickets`・`sectorTimeLimitSeconds`等)・`homeZoneKillSeconds`・`boundaryKillSeconds`・

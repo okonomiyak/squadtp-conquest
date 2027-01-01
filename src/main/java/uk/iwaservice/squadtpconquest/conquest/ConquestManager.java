@@ -1,5 +1,7 @@
 package uk.iwaservice.squadtpconquest.conquest;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -15,6 +17,7 @@ import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.TickTask;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
@@ -30,6 +33,7 @@ import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
+import net.minecraftforge.common.UsernameCache;
 import net.minecraftforge.registries.ForgeRegistries;
 import uk.iwaservice.squadtp.squad.ReviveSystem;
 import uk.iwaservice.squadtp.squad.Squad;
@@ -50,6 +54,8 @@ import uk.iwaservice.squadtpconquest.network.RoundResultPacket;
 import uk.iwaservice.squadtpconquest.network.SpotPacket;
 
 import javax.annotation.Nullable;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -3590,12 +3596,16 @@ public class ConquestManager extends SavedData {
 
     /** The shared tail of {@link #endRound}/{@link #endSdmRound}: MVP, rewards, gather teleport, terrain, revive reset. */
     private void finishRound(MinecraftServer server, Predicate<UUID> onWinningSide) {
-        announceMvp(server);
+        UUID mvp = announceMvp(server);
         // Online players only: team membership outlives a logout.
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (teamOf(player.getUUID()).isCombatant()) {
                 careers.record(server, player.getUUID(), Stat.ROUND_PLAYED);
             }
+        }
+        if (Config.MATCH_EXPORT_ENABLED.get()) {
+            // Next tick: a Squad Deathmatch round ends inside recordKill, before the final kill's assists are counted.
+            server.tell(new TickTask(server.getTickCount(), () -> exportMatch(server, mvp)));
         }
         awardClassloadoutPoints(server, onWinningSide);
         teleportToGatherPoint(server);
@@ -3635,8 +3645,11 @@ public class ConquestManager extends SavedData {
     /**
      * Announces the round's top scorer (by {@link #totalScore}) in chat, plus each team's own top
      * scorer. No-op (per announcement) if no combatant of the relevant team(s) is online.
+     *
+     * @return the MVP, or null if nobody scored
      */
-    private void announceMvp(MinecraftServer server) {
+    @Nullable
+    private UUID announceMvp(MinecraftServer server) {
         ServerPlayer mvp = null;
         int mvpScore = 0;
         ServerPlayer topA = null;
@@ -3676,6 +3689,91 @@ public class ConquestManager extends SavedData {
             broadcast(server, Component.translatable("conquest.msg.team_top",
                     Team.B.display(), topB.getGameProfile().getName(), topBScore));
         }
+        return mvp != null && mvpScore > 0 ? mvp.getUUID() : null;
+    }
+
+    /** Hands the finished round's result and stats to {@link MatchExport}. The format is documented in discord-bot/README.md. */
+    private void exportMatch(MinecraftServer server, @Nullable UUID mvp) {
+        Instant endedAt = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        String id = MatchExport.newId(endedAt);
+        JsonObject match = new JsonObject();
+        match.addProperty("version", MatchExport.FORMAT_VERSION);
+        match.addProperty("id", id);
+        match.addProperty("endedAt", endedAt.toString());
+        match.addProperty("mode", mode.key());
+        match.addProperty("durationSeconds", roundElapsedSeconds);
+        if (mode == GameMode.SQUAD_DM) {
+            if (lastSdmWinner != 0) {
+                match.addProperty("winnerSquad", lastSdmWinner);
+            }
+            JsonArray squads = new JsonArray();
+            sdmKills.forEach((number, kills) -> {
+                JsonObject squad = new JsonObject();
+                squad.addProperty("number", number);
+                squad.addProperty("kills", kills);
+                squads.add(squad);
+            });
+            match.add("squads", squads);
+        } else {
+            if (lastWinner != null) {
+                match.addProperty("winner", lastWinner.key());
+            }
+            if (mode == GameMode.BREAKTHROUGH) {
+                JsonObject breakthrough = new JsonObject();
+                breakthrough.addProperty("attacker", attackerTeam.key());
+                breakthrough.addProperty("sector", sectorIndex());
+                breakthrough.addProperty("sectorCount", sectorCount());
+                breakthrough.addProperty("attackerTickets", Math.max(0, attackerTickets));
+                match.add("breakthrough", breakthrough);
+            } else {
+                match.addProperty("ticketsA", ticketsA); // King of the Hill: points scored
+                match.addProperty("ticketsB", ticketsB);
+            }
+        }
+        if (mvp != null) {
+            match.addProperty("mvp", mvp.toString());
+        }
+
+        JsonArray players = new JsonArray();
+        lastRoundTeams.forEach((uuid, team) -> {
+            ServerPlayer online = server.getPlayerList().getPlayer(uuid);
+            PlayerScore s = scores.getOrDefault(uuid, new PlayerScore());
+            // Team membership outlives a logout, so an offline member only counts if they did something this round.
+            if (!team.isCombatant() || (online == null && totalScore(uuid) == 0 && s.deaths == 0)) {
+                return;
+            }
+            JsonObject player = new JsonObject();
+            player.addProperty("uuid", uuid.toString());
+            String name = online != null ? online.getGameProfile().getName() : UsernameCache.getLastKnownUsername(uuid);
+            player.addProperty("name", name != null ? name : uuid.toString().substring(0, 8));
+            player.addProperty("team", team.key());
+            Integer squad = sdmSquadOf.get(uuid);
+            if (squad != null) {
+                player.addProperty("squad", squad);
+            }
+            player.add("round", statsJson(s));
+            PlayerScore lifetime = peekLifetimeScore(uuid);
+            JsonObject career = statsJson(lifetime);
+            career.addProperty("wins", lifetime.wins);
+            career.addProperty("losses", lifetime.losses);
+            career.addProperty("level", Rank.levelOf(totalLifetimeScore(uuid)));
+            player.add("lifetime", career);
+            players.add(player);
+        });
+        match.add("players", players);
+        MatchExport.write(id, match);
+    }
+
+    private static JsonObject statsJson(PlayerScore s) {
+        JsonObject json = new JsonObject();
+        json.addProperty("kills", s.kills);
+        json.addProperty("deaths", s.deaths);
+        json.addProperty("assists", s.assists);
+        json.addProperty("revives", s.revives);
+        json.addProperty("captures", s.captures);
+        json.addProperty("objectiveKills", s.objectiveKills);
+        json.addProperty("score", weightedScore(s));
+        return json;
     }
 
     /** If a gather point is set, teleports every combatant there (no-op otherwise). */
