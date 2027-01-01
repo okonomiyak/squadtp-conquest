@@ -15,7 +15,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.UUID;
 
 /**
- * Writes one JSON file per finished round for external tools (see {@code discord-bot/}).
+ * Writes one JSON file per finished round for external tools (see https://github.com/okonomiyak/squadtp-conquest-bot).
  * {@link #FORMAT_VERSION} goes up when a field changes meaning or disappears, not when one is added.
  */
 final class MatchExport {

@@ -3692,7 +3692,7 @@ public class ConquestManager extends SavedData {
         return mvp != null && mvpScore > 0 ? mvp.getUUID() : null;
     }
 
-    /** Hands the finished round's result and stats to {@link MatchExport}. The format is documented in discord-bot/README.md. */
+    /** Hands the finished round's result and stats to {@link MatchExport}. The format is documented in the squadtp-conquest-bot README. */
     private void exportMatch(MinecraftServer server, @Nullable UUID mvp) {
         Instant endedAt = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         String id = MatchExport.newId(endedAt);

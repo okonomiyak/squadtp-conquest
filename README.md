@@ -642,7 +642,7 @@ false`)のメンバーが個別に`waiting`へ移動しても、分隊からは�
 `squadtpconquest/matches/`に1試合1ファイルで書き出される(`/conquest stop`による強制終了では出ない)。
 `/conquest config set matchExportEnabled true`でゲーム内から有効にできる。
 
-このファイルを読んでDiscordに投稿するbotが[`discord-bot/`](discord-bot/README.md)にある。
+このファイルを読んでDiscordに投稿するbotが[squadtp-conquest-bot](https://github.com/okonomiyak/squadtp-conquest-bot)にある。
 
 ## 味方の設置物ラベル
 
